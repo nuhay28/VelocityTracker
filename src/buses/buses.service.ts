@@ -26,6 +26,7 @@ export class BusesService {
       id: randomUUID(),
       plateNumber: dto.plateNumber,
       routeId: dto.routeId,
+      direction: dto.direction ?? 'outbound',
       driverId: null,
       status: 'inactive',
     };
@@ -60,8 +61,13 @@ export class BusesService {
   private seed() {
     const route = this.routes.findByCode('56');
     if (!route) return;
-    for (let i = 1; i <= 5; i++) {
-      this.create({ plateNumber: `AA-5600${i}`, routeId: route.id });
+    // Several buses share number 56: three going each way (fake plate numbers)
+    for (let i = 1; i <= 6; i++) {
+      this.create({
+        plateNumber: `AA-5600${i}`,
+        routeId: route.id,
+        direction: i <= 3 ? 'outbound' : 'inbound',
+      });
     }
   }
 }
