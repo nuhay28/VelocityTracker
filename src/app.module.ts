@@ -9,6 +9,8 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { RoutesModule } from './routes/routes.module.js';
+import { BusesModule } from './buses/buses.module.js';
 
 @Module({
   imports: [
@@ -16,6 +18,8 @@ import { AuthModule } from './auth/auth.module.js';
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }]), // 30 requests/min per IP
     UsersModule,
     AuthModule,
+    RoutesModule,
+    BusesModule,
   ],
   controllers: [AppController],
   providers: [
