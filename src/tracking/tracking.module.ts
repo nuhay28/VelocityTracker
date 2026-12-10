@@ -10,5 +10,6 @@ import { TrackingService } from './tracking.service.js';
   imports: [RoutesModule, BusesModule],
   controllers: [TrackingController],
   providers: [TrackingService, TrackingGateway, SimulatorService],
+  exports: [TrackingService], // so the assistant can use the nearest-bus logic
 })
 export class TrackingModule {}
