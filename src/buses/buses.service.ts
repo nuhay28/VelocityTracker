@@ -3,9 +3,8 @@ import { randomUUID } from 'crypto';
 import { Role } from '../common/enums/role.enum.js';
 import { RoutesService } from '../routes/routes.service.js';
 import { UsersService } from '../users/users.service.js';
-import { Bus } from './bus.interface.js';
+import { Bus, BusStatus } from './bus.interface.js';
 import { CreateBusDto } from './dto/create-bus.dto.js';
-
 
 @Injectable()
 export class BusesService {
@@ -42,6 +41,12 @@ export class BusesService {
   findOne(id: string): Bus {
     const bus = this.buses.get(id);
     if (!bus) throw new NotFoundException('Bus not found');
+    return bus;
+  }
+
+  setStatus(id: string, status: BusStatus): Bus {
+    const bus = this.findOne(id);
+    bus.status = status;
     return bus;
   }
 

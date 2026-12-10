@@ -11,6 +11,7 @@ import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { RoutesModule } from './routes/routes.module.js';
 import { BusesModule } from './buses/buses.module.js';
+import { TrackingModule } from './tracking/tracking.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { BusesModule } from './buses/buses.module.js';
     AuthModule,
     RoutesModule,
     BusesModule,
+    TrackingModule,
   ],
   controllers: [AppController],
   providers: [
