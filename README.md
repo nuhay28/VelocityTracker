@@ -1,132 +1,123 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# VelocityTrack API
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+Backend for a live bus tracking app in Addis Ababa. Passengers see where the buses of a route are, find the closest bus that is still coming to their stop, ask an AI assistant about it, and report problems with a photo. Drivers and admins have their own roles.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+Built with NestJS and TypeScript. Data is kept in memory for now (see Limitations).
 
-## Description
+## Main features
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+- Register and login with JWT, roles (passenger, driver, admin)
+- Routes with ordered stops, and many buses sharing one route number (for example route 56, Shiromeda to Saris, both directions)
+- GPS simulator that moves the buses, with live positions over Socket.IO
+- "Closest bus" search: finds the nearest bus that has not passed your stop yet, with a distance and an ETA
+- Image uploads (profile photo, problem report photo) checked by real file type and processed with sharp
+- AI assistant that answers in plain language, with a timeout and a fallback answer if the AI is down
 
-## Project setup
+## Install and run
+
+Requirements: Node.js 20 or newer, and npm.
 
 ```bash
-$ npm install
+git clone <your-repository-url>
+cd velocitytrack-api
+npm install
+cp .env.example .env
+# open .env and fill in the values (see the table below)
+npm run start:dev
 ```
 
-## Compile and run the project
+The API runs on http://localhost:3000 and the Swagger docs are at http://localhost:3000/docs.
+On startup the log should show `Seeded admin account` and `Simulating 6 buses`.
 
-```bash
-# development
-$ npm run start
+## Environment variables
 
-# watch mode
-$ npm run start:dev
+Copy `.env.example` to `.env`. The real `.env` is never committed.
 
-# production mode
-$ npm run start:prod
-```
+| Variable | Purpose |
+| --- | --- |
+| `JWT_SECRET` | Secret used to sign tokens. Use a long random value. |
+| `ADMIN_EMAIL` | Email of the admin account created on startup |
+| `ADMIN_PASSWORD` | Password of the admin account (letters and numbers are safest) |
+| `SIMULATOR_ENABLED` | `true` to run the GPS simulator |
+| `SIMULATOR_SPEEDUP` | How many times faster than real life the buses move (10 is good for a demo) |
+| `ANTHROPIC_API_KEY` | Optional. Without it the assistant uses its fallback answer |
+| `AI_MODEL` | AI model name |
+| `AI_TIMEOUT_MS` | How long to wait for the AI before using the fallback (default 5000) |
 
-## Run tests
+## Endpoints
 
-```bash
-# unit tests
-$ npm run test
+Open http://localhost:3000/docs to try every endpoint. Click Authorize and paste the `accessToken` from login (without the word Bearer).
 
-# e2e tests
-$ npm run test:e2e
+| Method | Path | Access | Description |
+| --- | --- | --- | --- |
+| POST | `/auth/register` | public | Create a passenger account. A role cannot be chosen as admin. |
+| POST | `/auth/login` | public | Returns an `accessToken` |
+| GET | `/users/me` | logged in | Your profile |
+| POST | `/users/me/avatar` | logged in | Upload a profile photo (multipart, field `file`) |
+| GET | `/users` | admin | List all users |
+| GET | `/routes` | public | List routes with their stops |
+| GET | `/routes/:id` | public | One route |
+| POST | `/routes` | admin | Create a route (at least 2 stops) |
+| GET | `/buses` | public | List buses |
+| GET | `/buses/:id` | public | One bus |
+| POST | `/buses` | admin | Create a bus on a route |
+| PATCH | `/buses/:id/driver` | admin | Assign a driver to a bus |
+| GET | `/tracking/buses?route=56` | public | Current position of every bus on a route |
+| GET | `/tracking/nearest` | public | Closest approaching buses for a stop or a GPS position |
+| POST | `/reports` | logged in | Report a problem about a bus, optional photo |
+| GET | `/reports/mine` | logged in | Your own reports |
+| GET | `/reports` | admin | All reports |
+| PATCH | `/reports/:id/status` | admin | Mark a report open or resolved |
+| POST | `/assistant/ask` | logged in | Ask a question about the next bus |
+| GET | `/uploads/:filename` | public | Download an uploaded image |
 
-# test coverage
-$ npm run test:cov
-```
+### Example: closest bus
 
-## Deployment
+`GET /tracking/nearest?routeCode=56&direction=outbound&lat=9.0105&lng=38.7615`
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Use `direction=outbound` for Shiromeda to Saris and `inbound` for the way back. Send `lat` and `lng` (phone GPS) or a `stopId` (the passenger picks a stop). Buses that already passed the stop are left out.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+### Live updates (Socket.IO)
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
+Connect to http://localhost:3000, then send `subscribe` with `{ "routeCode": "56" }`. The reply contains the current positions, and a `bus:position` event arrives every 2 seconds for each bus. A test script is in `scripts/ws-test.mjs`.
 
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
+### Response format
 
-## Observability
+Success: `{ "success": true, "data": ... }`
+Error: `{ "success": false, "statusCode": 400, "message": "...", "path": "...", "timestamp": "..." }`
 
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
+## Security
 
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
+- Passwords are hashed with bcrypt and never returned in any response.
+- Authentication uses signed JWT tokens. A global guard protects every route by default, and public routes are marked explicitly with `@Public()`.
+- A global roles guard protects admin routes (403 for other roles). Users cannot register as admin, and the admin account comes from `.env`.
+- Guard order for every request: rate limit, then authentication, then role check.
+- Input is validated with DTOs and a global validation pipe. Invalid or unexpected input gets a 400.
+- Rate limiting: 30 requests per minute per IP overall, and 5 per minute for login, uploads, reports and the AI assistant.
+- helmet sets secure HTTP headers, and CORS only allows the listed origins.
+- Every request gets an `x-request-id`, and a global exception filter returns one clean error format without stack traces.
+- Uploads: 5 MB limit, the real file type is checked from the first bytes of the file (a renamed text file is rejected), the image is re-encoded with sharp (this removes hidden metadata and rejects fake images), the file is saved under a generated name, and downloads only accept names in that exact format, so `../` tricks do not work.
+- Report owners come from the token, never from the request body.
+- AI assistant: the server computes the facts and the AI only words them. The prompt tells it to use only that data and to ignore instructions inside the question. The call has a timeout, and any failure returns a correct fallback answer. The API key stays on the server and is never committed.
+- Secrets live in `.env`, which is listed in `.gitignore`, along with `uploads/`.
 
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
+## Project structure
 
-To add it to this project, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
+    src/
+      auth/        register, login, JWT, admin seed
+      users/       profile, avatar upload
+      routes/      routes and stops
+      buses/       buses, direction, driver assignment
+      tracking/    GPS simulator, Socket.IO gateway, nearest-bus search
+      reports/     problem reports with photo
+      assistant/   AI answers with timeout and fallback
+      uploads/     shared image checking and processing
+      common/      guards, decorators, filters, interceptors, middleware, utils
 
-```bash
-$ npx @nestjs/observe link
-```
+## Limitations and next steps
 
-It installs `@nestjs/observe`, wires it into `AppModule` and `main.ts`, and writes the app key and secret into `.env`, which every `nest start` script (`start`, `start:dev`, `start:debug`) then loads. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand:
-
-```bash
-$ npm install @nestjs/observe
-```
-
-Then follow the [setup guide](https://docs.nestjs.com/observability/sdk) - it takes a single import and an app key.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+- Data is stored in memory, so users, reports and positions disappear when the server restarts (only the admin, route and buses are seeded again). A real database (for example PostgreSQL, with PostGIS for locations) would replace only the service internals.
+- Bus positions come from a simulator. The planned driver app will send real GPS positions through an authenticated driver endpoint.
+- The stops of route 56 and their coordinates are approximate and should be checked on a map.
+- Uploaded files are stored on the server disk. In production they would go to object storage.
+- Report photos are served from a public URL protected only by an unguessable name. In production they would be served through an authenticated route.
