@@ -1,10 +1,15 @@
-import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
+import {
+  CallHandler, ExecutionContext, Injectable, NestInterceptor, StreamableFile,
+} from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 
 @Injectable()
-export class ResponseInterceptor<T> implements NestInterceptor<T, { success: true; data: T }> {
-  intercept(_context: ExecutionContext, next: CallHandler<T>): Observable<{ success: true; data: T }> {
-    return next.handle().pipe(map((data) => ({ success: true as const, data })));
+export class ResponseInterceptor implements NestInterceptor {
+  intercept(_context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    return next.handle().pipe(
+      // file downloads are sent as they are, everything else gets wrapped
+      map((data: unknown) => (data instanceof StreamableFile ? data : { success: true, data })),
+    );
   }
 }

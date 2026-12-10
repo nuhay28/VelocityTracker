@@ -6,7 +6,10 @@ export interface User {
   email: string;
   passwordHash: string;
   role: Role;
+  avatarFilename: string | null;
   createdAt: Date;
 }
 
-export type PublicUser = Omit<User, 'passwordHash'>;
+export type PublicUser = Omit<User, 'passwordHash' | 'avatarFilename'> & {
+  avatarUrl: string | null;
+};

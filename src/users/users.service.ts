@@ -1,14 +1,18 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Role } from '../common/enums/role.enum.js';
+import type { UploadedImageFile } from '../uploads/uploaded-file.interface.js';
+import { UploadsService } from '../uploads/uploads.service.js';
 import { PublicUser, User } from './user.interface.js';
 
 @Injectable()
 export class UsersService {
   private readonly users = new Map<string, User>();
 
+  constructor(private readonly uploads: UploadsService) {}
+
   create(data: { name: string; email: string; passwordHash: string; role: Role }): User {
-    const user: User = { id: randomUUID(), createdAt: new Date(), ...data };
+    const user: User = { id: randomUUID(), createdAt: new Date(), avatarFilename: null, ...data };
     this.users.set(user.id, user);
     return user;
   }
@@ -26,8 +30,19 @@ export class UsersService {
     return [...this.users.values()];
   }
 
+  async updateAvatar(userId: string, file: UploadedImageFile | undefined): Promise<PublicUser> {
+    const user = this.findById(userId);
+    if (!user) throw new NotFoundException('User not found');
+
+    const filename = await this.uploads.saveImage(file, { width: 256, height: 256 });
+    const previous = user.avatarFilename;
+    user.avatarFilename = filename;
+    await this.uploads.remove(previous); // don't leave old photos behind
+    return this.toPublic(user);
+  }
+
   toPublic(user: User): PublicUser {
-    const { passwordHash: _omit, ...rest } = user;
-    return rest;
+    const { passwordHash: _hash, avatarFilename, ...rest } = user;
+    return { ...rest, avatarUrl: avatarFilename ? `/uploads/${avatarFilename}` : null };
   }
 }
