@@ -1,5 +1,5 @@
 import {
-  Controller, Get, NotFoundException, Post, UploadedFile, UseInterceptors,
+  Controller, Get, NotFoundException, Post, Query, UploadedFile, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiTags } from '@nestjs/swagger';
@@ -10,6 +10,7 @@ import { Role } from '../common/enums/role.enum.js';
 import type { JwtPayload } from '../common/interfaces/authenticated-request.interface.js';
 import type { UploadedImageFile } from '../uploads/uploaded-file.interface.js';
 import { MAX_UPLOAD_BYTES } from '../uploads/uploads.service.js';
+import { FindUsersQueryDto } from './dto/find-users-query.dto.js';
 import { UsersService } from './users.service.js';
 
 @ApiTags('users')
@@ -41,7 +42,7 @@ export class UsersController {
 
   @Roles(Role.Admin)
   @Get()
-  findAll() {
-    return this.users.findAll().map((u) => this.users.toPublic(u));
+  findAll(@Query() query: FindUsersQueryDto) {
+    return this.users.findAll(query.role).map((u) => this.users.toPublic(u));
   }
 }

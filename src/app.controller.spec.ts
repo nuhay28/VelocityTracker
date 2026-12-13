@@ -18,5 +18,16 @@ describe('AppController', () => {
     it('should return "Hello World!"', () => {
       expect(appController.getHello()).toBe('Hello World!');
     });
+
+    it('should return health payload', () => {
+      expect(appController.getHealth()).toEqual({
+        status: 'ok',
+        service: 'VelocityTrack API',
+        routesCount: 0,
+        stopsCount: 0,
+        terminalsCount: 0,
+        activeBuses: 0,
+      });
+    });
   });
 });

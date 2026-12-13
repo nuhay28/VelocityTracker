@@ -26,8 +26,9 @@ export class UsersService {
     return this.users.get(id);
   }
 
-  findAll(): User[] {
-    return [...this.users.values()];
+  findAll(role?: Role): User[] {
+    const list = [...this.users.values()];
+    return role ? list.filter((u) => u.role === role) : list;
   }
 
   async updateAvatar(userId: string, file: UploadedImageFile | undefined): Promise<PublicUser> {
