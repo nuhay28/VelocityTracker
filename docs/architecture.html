@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>VelocityTrack System Architecture v2.0</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 18mm 16mm 18mm 16mm;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      color: #111318;
+      line-height: 1.5;
+      font-size: 10.5pt;
+      margin: 0;
+      padding: 0;
+    }
+    h1 {
+      font-size: 24pt;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      margin: 0 0 6px 0;
+      color: #111318;
+    }
+    .meta-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+      font-size: 9pt;
+      color: #5c6472;
+    }
+    .pill {
+      display: inline-block;
+      background: #111318;
+      color: #f5b800;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 8.5pt;
+      letter-spacing: 0.03em;
+    }
+    .pill-light {
+      background: #f4f5f7;
+      color: #111318;
+      border: 1px solid #d1d5db;
+    }
+    h2 {
+      font-size: 14pt;
+      font-weight: 800;
+      color: #111318;
+      margin: 22px 0 8px 0;
+      padding-bottom: 4px;
+      border-bottom: 2px solid #111318;
+      page-break-after: avoid;
+    }
+    h3 {
+      font-size: 11pt;
+      font-weight: 700;
+      color: #111318;
+      margin: 14px 0 5px 0;
+      page-break-after: avoid;
+    }
+    p { margin: 0 0 9px 0; }
+    ul, ol { margin: 4px 0 10px 18px; padding: 0; }
+    li { margin-bottom: 4px; }
+    code {
+      font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+      font-size: 9pt;
+      background: #f4f5f7;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #111318;
+    }
+    pre {
+      background: #111318;
+      color: #f6f7f9;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-family: 'Cascadia Code', Consolas, 'Courier New', monospace;
+      font-size: 7.7pt;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      overflow: visible;
+      margin: 8px 0 12px 0;
+      page-break-inside: avoid;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 14px 0;
+      font-size: 9pt;
+      page-break-inside: avoid;
+    }
+    th {
+      background: #111318;
+      color: #ffffff;
+      text-align: left;
+      padding: 7px 9px;
+      font-weight: 700;
+      font-size: 8.5pt;
+      letter-spacing: 0.02em;
+    }
+    td {
+      border-bottom: 1px solid #e5e7eb;
+      padding: 6px 9px;
+      vertical-align: top;
+    }
+    tr:nth-child(even) td {
+      background: #f9fafb;
+    }
+    .callout {
+      border-left: 4px solid #f5b800;
+      background: #fffbeb;
+      padding: 9px 12px;
+      border-radius: 0 8px 8px 0;
+      margin: 10px 0 14px 0;
+      font-size: 9.5pt;
+      page-break-inside: avoid;
+    }
+    .callout-blue {
+      border-left-color: #1779c2;
+      background: #eff6ff;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 10px 0 14px 0;
+      page-break-inside: avoid;
+    }
+    .kpi {
+      border: 1px solid #e5e7eb;
+      background: #f9fafb;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+    .kpi-val {
+      font-size: 15pt;
+      font-weight: 800;
+      color: #111318;
+    }
+    .kpi-lbl {
+      font-size: 8pt;
+      color: #5c6472;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+    .diagram-box {
+      border: 1px solid #e5e7eb;
+      border-radius: 10px;
+      padding: 10px;
+      background: #ffffff;
+      margin: 10px 0 14px 0;
+      page-break-inside: avoid;
+    }
+    .page-break {
+      page-break-before: always;
+    }
+    .footer-note {
+      margin-top: 16px;
+      font-size: 8.5pt;
+      color: #5c6472;
+      border-top: 1px solid #e5e7eb;
+      padding-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <h1>VelocityTrack System Architecture</h1>
+  <div class="meta-bar">
+    <span class="pill">VERSION 2.0 · ADDIS ABABA MOBILITY</span>
+    <span class="pill pill-light">NestJS v12 ESM + React 19 + Socket.IO</span>
+    <span>December 13, 2026</span>
+  </div>
+
+  <h2>1. Executive Overview &amp; Real-World Problem</h2>
+  <p>
+    VelocityTrack is a full-stack public bus tracking, trip-planning, and fleet telemetry platform engineered for
+    <strong>Addis Ababa, Ethiopia</strong>. In Addis Ababa, multiple physical buses operate concurrently under the same
+    route number (for example, Route 56 between Shiromeda and Saris Abo). Waiting passengers cannot tell whether the next
+    bus is 2 minutes away or 25 minutes behind—or whether a nearby bus on the map has already passed their stop.
+  </p>
+  <p>
+    Building on Nuhamin's initial NestJS MVP architecture (which validated Route 56 with 8 simulated stops in Swagger),
+    <strong>VelocityTrack v2.0</strong> scales the system into an end-to-end ride-hailing-grade transit platform inspired
+    by Yango, Uber, and Ride:
+  </p>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="kpi-val">211</div><div class="kpi-lbl">Addis Bus Routes</div></div>
+    <div class="kpi"><div class="kpi-val">1,194</div><div class="kpi-lbl">Geocoded Stops</div></div>
+    <div class="kpi"><div class="kpi-val">41</div><div class="kpi-lbl">Amharic Terminals</div></div>
+    <div class="kpi"><div class="kpi-val">5-Tier</div><div class="kpi-lbl">GPS + Failover Lease</div></div>
+  </div>
+  <ul>
+    <li><strong>Verified Multi-Operator Coverage:</strong> Merges AddisMap OpenStreetMap GTFS data for <strong>Anbessa</strong> (134 routes), <strong>Sheger</strong> (72 routes), and OSRM road-snapped <strong>Green Addis / Velocity Express</strong> electric corridors (<code>V-01</code> to <code>V-05</code>), including 115/115 routes from the Sabiet transit catalog.</li>
+    <li><strong>Driver + Ticketer ("Weyala") Failover:</strong> Solves real Ethiopian operating constraints where a driver's phone battery dies or drops Ethio Telecom cellular signal—automatically promoting the bus ticketer's standby phone or vehicle Bluetooth beacon link with zero map interruption.</li>
+    <li><strong>Consumer + Crew + Admin Experiences:</strong> Delivers a mobile-first and desktop-ready web application featuring Street &amp; Satellite Addis Ababa maps, Dijkstra multi-leg shortest-path routing, live next-stop arrival banners, Crew Cockpit with Web Bluetooth pairing, and an Admin Fleet Connection Monitor.</li>
+  </ul>
+
+  <h2>2. Technology Stack &amp; Repository Layout</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:18%">Layer</th>
+        <th style="width:32%">Technology</th>
+        <th style="width:50%">Responsibility</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Backend Core</strong></td><td>NestJS v12, TypeScript 6, ES Modules</td><td>Modular DI, global guards, pipes, interceptors, filters, REST + Swagger</td></tr>
+      <tr><td><strong>Real-Time Engine</strong></td><td>Socket.IO (<code>@nestjs/websockets</code>)</td><td>2s live bus position streams, stop-approach alerts, crew/admin rooms</td></tr>
+      <tr><td><strong>Geo &amp; Routing</strong></td><td>Tangent map-snapping, EMA, Dijkstra</td><td>Road-snapped progress, dwell-aware ETAs, 5,480-node transfer planner</td></tr>
+      <tr><td><strong>Frontend App</strong></td><td>React 19, Vite 6, Tailwind v4, Leaflet</td><td>Yango-style Rider map (Esri Street/Satellite), Crew Cockpit, Admin Console</td></tr>
+      <tr><td><strong>Auth &amp; Security</strong></td><td><code>@nestjs/jwt</code>, <code>bcrypt</code>, <code>helmet</code>, Throttler</td><td>4-role RBAC (passenger, driver, ticketer, admin), rate limits, CSP</td></tr>
+      <tr><td><strong>File Uploads</strong></td><td>Multer (memory), <code>file-type</code>, <code>sharp</code></td><td>Magic-byte validation, decompression-bomb guard, WebP re-encoding</td></tr>
+      <tr><td><strong>AI &amp; GTFS-RT</strong></td><td>Anthropic API (5s timeout + fallback), GTFS-RT v2.0</td><td>Fact-grounded transit Q&amp;A plus industry-standard VehiclePositions JSON feed</td></tr>
+      <tr><td><strong>Verification</strong></td><td>Vitest (unit + supertest e2e), <code>oxlint</code></td><td>Automated spatial math, failover, security, and Socket.IO test suite</td></tr>
+    </tbody>
+  </table>
+
+  <pre>src/
+  common/     decorators, Role enum, guards, filters, interceptors, middleware, geo/cors utils
+  auth/       register (blocks Admin), bcrypt login, JWT signing, .env admin &amp; dev crew seed
+  users/      profile (/users/me), sharp avatar upload, role-filtered admin user directory
+  routes/     Addis Ababa dataset loader (211 routes, 1,194 stops, 41 Amharic terminals)
+  buses/      42 seeded Addis fleet vehicles, crew assignments, BLE/hardware device IDs
+  tracking/   map-snapping, 5-tier TelemetryService, 3s Watchdog, Dijkstra Planner, Gateway
+  uploads/    magic-byte check + sharp WebP sanitizer + UUID-only safe file streaming
+  reports/    passenger incident reports with optional photo &amp; admin status triage
+  assistant/  grounded transit assistant (computes facts locally; 5s timeout + fallback)
+web/          React + TypeScript + Tailwind + Leaflet SPA built to web/dist &amp; served at /
+data/         addis_transit_data.json (verified Anbessa, Sheger &amp; Green Addis OSRM shapes)</pre>
+
+  <div class="page-break"></div>
+  <h2>3. High-Level System Architecture</h2>
+  <div class="diagram-box">
+    <svg viewBox="0 0 760 325" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3.5" orient="auto">
+          <polygon points="0 0, 8 3.5, 0 7" fill="#4b5563" />
+        </marker>
+      </defs>
+      <!-- Clients -->
+      <rect x="20" y="12" width="165" height="46" rx="8" fill="#111318" />
+      <text x="102" y="32" text-anchor="middle" fill="#f5b800" font-size="11" font-weight="700">Rider Web / Mobile</text>
+      <text x="102" y="47" text-anchor="middle" fill="#d1d5db" font-size="9">Map, Trip Plan, AI, Reports</text>
+
+      <rect x="205" y="12" width="175" height="46" rx="8" fill="#111318" />
+      <text x="292" y="32" text-anchor="middle" fill="#6ee7b7" font-size="11" font-weight="700">Driver &amp; Ticketer App</text>
+      <text x="292" y="47" text-anchor="middle" fill="#d1d5db" font-size="9">GPS + Web Bluetooth + Failover</text>
+
+      <rect x="400" y="12" width="175" height="46" rx="8" fill="#111318" />
+      <text x="487" y="32" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">Admin Monitor</text>
+      <text x="487" y="47" text-anchor="middle" fill="#d1d5db" font-size="9">Fleet Health, Crew, Triage</text>
+
+      <rect x="595" y="12" width="145" height="46" rx="8" fill="#f4f5f7" stroke="#9ca3af" />
+      <text x="667" y="32" text-anchor="middle" fill="#111318" font-size="11" font-weight="700">Swagger &amp; GTFS-RT</text>
+      <text x="667" y="47" text-anchor="middle" fill="#5c6472" font-size="9">/docs &amp; External Feeds</text>
+
+      <!-- Arrows to API -->
+      <line x1="102" y1="58" x2="102" y2="85" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arrow)" />
+      <line x1="292" y1="58" x2="292" y2="85" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arrow)" />
+      <line x1="487" y1="58" x2="487" y2="85" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arrow)" />
+      <line x1="667" y1="58" x2="667" y2="85" stroke="#4b5563" stroke-width="1.5" marker-end="url(#arrow)" />
+
+      <!-- NestJS Container -->
+      <rect x="20" y="88" width="720" height="168" rx="10" fill="#f9fafb" stroke="#111318" stroke-width="1.6" />
+      <text x="34" y="106" fill="#111318" font-size="11" font-weight="800">NestJS API &amp; Socket.IO Gateway (Helmet + CORS + Global Request Pipeline)</text>
+
+      <!-- Pipeline bar -->
+      <rect x="34" y="114" width="128" height="28" rx="5" fill="#1779c2" />
+      <text x="98" y="132" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">1. RequestId MW</text>
+      <rect x="174" y="114" width="128" height="28" rx="5" fill="#1779c2" />
+      <text x="238" y="132" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">2. ThrottlerGuard</text>
+      <rect x="314" y="114" width="128" height="28" rx="5" fill="#1779c2" />
+      <text x="378" y="132" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">3. JwtAuthGuard</text>
+      <rect x="454" y="114" width="128" height="28" rx="5" fill="#1779c2" />
+      <text x="518" y="132" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">4. RolesGuard</text>
+      <rect x="594" y="114" width="132" height="28" rx="5" fill="#1779c2" />
+      <text x="660" y="132" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="700">5. ValidationPipe</text>
+
+      <!-- Feature Modules -->
+      <rect x="34" y="154" width="160" height="40" rx="6" fill="#ffffff" stroke="#d1d5db" />
+      <text x="114" y="171" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">auth &amp; users</text>
+      <text x="114" y="184" text-anchor="middle" fill="#5c6472" font-size="8.5">JWT, bcrypt, 4 roles, avatars</text>
+
+      <rect x="206" y="154" width="160" height="40" rx="6" fill="#ffffff" stroke="#d1d5db" />
+      <text x="286" y="171" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">routes &amp; buses</text>
+      <text x="286" y="184" text-anchor="middle" fill="#5c6472" font-size="8.5">211 routes, crew, BLE/HW IDs</text>
+
+      <rect x="378" y="154" width="176" height="40" rx="6" fill="#fffbeb" stroke="#f5b800" stroke-width="1.4" />
+      <text x="466" y="171" text-anchor="middle" fill="#111318" font-size="10" font-weight="800">tracking + planner</text>
+      <text x="466" y="184" text-anchor="middle" fill="#78350f" font-size="8.5">Snap, Failover, Dijkstra, GTFS-RT</text>
+
+      <rect x="566" y="154" width="160" height="40" rx="6" fill="#ffffff" stroke="#d1d5db" />
+      <text x="646" y="171" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">reports, uploads, AI</text>
+      <text x="646" y="184" text-anchor="middle" fill="#5c6472" font-size="8.5">sharp WebP, 5s AI + fallback</text>
+
+      <!-- Watchdog & Sim strip -->
+      <rect x="34" y="204" width="332" height="38" rx="6" fill="#ecfdf5" stroke="#10b981" />
+      <text x="200" y="220" text-anchor="middle" fill="#065f46" font-size="9.5" font-weight="700">3s Telemetry WatchdogService</text>
+      <text x="200" y="233" text-anchor="middle" fill="#047857" font-size="8.5">Monitors 15s silence, &lt;=10% battery, BLE TTL &amp; triggers Ticketer failover</text>
+
+      <rect x="378" y="204" width="348" height="38" rx="6" fill="#f4f5f7" stroke="#9ca3af" />
+      <text x="552" y="220" text-anchor="middle" fill="#111318" font-size="9.5" font-weight="700">SimulatorService (42 Fleet Buses)</text>
+      <text x="552" y="233" text-anchor="middle" fill="#5c6472" font-size="8.5">Auto-yields per bus whenever live Hardware / BLE / Crew GPS is active</text>
+
+      <!-- Storage / External -->
+      <rect x="20" y="274" width="225" height="40" rx="7" fill="#ffffff" stroke="#d1d5db" />
+      <text x="132" y="292" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">Addis Transit JSON + SPA</text>
+      <text x="132" y="305" text-anchor="middle" fill="#5c6472" font-size="8.5">data/addis_transit_data.json + web/dist</text>
+
+      <rect x="267" y="274" width="225" height="40" rx="7" fill="#ffffff" stroke="#d1d5db" />
+      <text x="379" y="292" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">In-Memory Maps &amp; uploads/</text>
+      <text x="379" y="305" text-anchor="middle" fill="#5c6472" font-size="8.5">Service-isolated state (PostGIS-ready)</text>
+
+      <rect x="514" y="274" width="226" height="40" rx="7" fill="#ffffff" stroke="#d1d5db" stroke-dasharray="4 3" />
+      <text x="627" y="292" text-anchor="middle" fill="#111318" font-size="10" font-weight="700">Anthropic API (Optional)</text>
+      <text x="627" y="305" text-anchor="middle" fill="#5c6472" font-size="8.5">5s AbortSignal timeout + local fallback</text>
+    </svg>
+  </div>
+
+  <h2>4. Request Lifecycle &amp; Engineering Rationale</h2>
+  <p>
+    Every HTTP request travels through NestJS's deterministic pipeline in strict order. Placing each concern in its exact
+    slot is intentional (and a core Capstone defense topic):
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:6%">#</th>
+        <th style="width:22%">Component</th>
+        <th style="width:36%">Responsibility</th>
+        <th style="width:36%">Why Here (Not Elsewhere)?</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td><code>RequestIdMiddleware</code></td><td>Stamps UUID <code>x-request-id</code> header and logs method, URL, and final HTTP status.</td><td>Runs before guards so even blocked <code>401</code>/<code>429</code> requests get trace IDs.</td></tr>
+      <tr><td>2</td><td><code>ThrottlerGuard</code></td><td>Enforces 30 req/min global, 5 req/min auth/uploads/AI, 300 req/min telemetry.</td><td>Stops abusive floods before expensive <code>bcrypt</code> or JWT verification runs.</td></tr>
+      <tr><td>3</td><td><code>JwtAuthGuard</code></td><td>Verifies Bearer token unless handler has <code>@Public()</code> (fail-closed default).</td><td>Needs <code>ExecutionContext</code> metadata (<code>Reflector</code>), which middleware lacks.</td></tr>
+      <tr><td>4</td><td><code>RolesGuard</code></td><td>Checks <code>@Roles(...)</code> against the verified <code>req.user.role</code>.</td><td>Must execute immediately after <code>JwtAuthGuard</code> populates <code>req.user</code>.</td></tr>
+      <tr><td>5</td><td><code>ValidationPipe</code></td><td>Runs <code>class-validator</code>, strips unknown keys (<code>whitelist</code>), transforms types.</td><td>Sanitizes DTOs only after authentication succeeds so controllers receive trusted types.</td></tr>
+      <tr><td>6</td><td>Controller &amp; Service</td><td>Controller maps HTTP verbs/DTOs to a single service call; service holds rules.</td><td>Keeps HTTP transport separate from domain state so PostgreSQL/PostGIS swaps cleanly.</td></tr>
+      <tr><td>7</td><td><code>ResponseInterceptor</code></td><td>Wraps HTTP objects in <code>{ success: true, data }</code> (skips <code>StreamableFile</code> &amp; WS).</td><td>Runs around the handler so Socket.IO acks and binary image downloads stay raw.</td></tr>
+      <tr><td>8</td><td><code>AllExceptionsFilter</code></td><td>Converts any thrown error into <code>{ success: false, statusCode, message, path }</code>.</td><td>Logs stack traces internally while preventing internal leaks to clients.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+  <h2>5. Multi-Source GPS, Web Bluetooth &amp; Ticketer Failover</h2>
+  <p>
+    Inspired by Uber and Yango driver apps—adapted for Ethiopian public buses that operate with a two-person crew
+    (<strong>Driver</strong> + <strong>Ticketer / "Weyala"</strong>)—each bus maintains a leased telemetry session governed
+    by a strict 5-tier priority hierarchy:
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:8%">Tier</th>
+        <th style="width:24%">Source</th>
+        <th style="width:42%">How Position Arrives</th>
+        <th style="width:26%">Key Rule</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>1</td><td><code>HARDWARE_GPS</code></td><td>Vehicle OBD/telematics unit via <code>POST /tracking/hardware/ping</code></td><td>Requires HMAC <code>X-Device-Signature</code></td></tr>
+      <tr><td>2</td><td><code>BLE_VEHICLE_LINK</code></td><td>Crew phone paired via Web Bluetooth GATT challenge-response</td><td>Expires if RSSI &lt; -85 dBm or &gt;12s silent</td></tr>
+      <tr><td>3</td><td><code>DRIVER_PHONE</code></td><td>Authenticated driver app via Socket.IO <code>crew:ping</code> or REST</td><td>Adaptive 2s/4s/8s/10s ping cadence</td></tr>
+      <tr><td>4</td><td><code>TICKETER_FAILOVER</code></td><td>Ticketer standby phone promoted automatically or via one-tap takeover</td><td>Anti-spoof radius + 30s lock hysteresis</td></tr>
+      <tr><td>5</td><td><code>SIMULATOR</code></td><td>Server simulation along OSRM/GTFS road curves for demo &amp; coverage</td><td>Always flagged <code>isSimulated: true</code></td></tr>
+    </tbody>
+  </table>
+
+  <div class="callout">
+    <strong>Automatic Failover &amp; Non-Teleporting Recovery:</strong><br/>
+    1. When the driver's phone stops pinging for <strong>&gt; 15 seconds</strong>, reports battery <strong>&le; 10%</strong>,
+       or switches to <code>offline</code> signal, the 3-second <code>WatchdogService</code> promotes the armed Ticketer
+       (<code>crew:promote-telemetry</code>) and raises an admin alert.<br/>
+    2. If the ticketer taps <strong>Take Over Live Tracking</strong> manually, the server checks that the ticketer is
+       either BLE-linked to the bus or physically within <code>150m + 30 m/s &times; elapsed</code> of the bus's last live
+       GPS position (<code>TAKEOVER_LOCATION_MISMATCH</code> prevents remote hijacking).<br/>
+    3. When the driver's phone recovers (&gt; 15% battery and 3 healthy pings over &ge; 8s), the bus only fails back after
+       the driver's GPS converges within <strong>&le; 80 m</strong> of the ticketer's live snapped position, clamping backward jumps.
+  </div>
+
+  <h2>6. Computational Transit Engine (Non-Blocking Math)</h2>
+  <ul>
+    <li><strong>Road-Polyline Map-Snapping (<code>snap.util.ts</code>):</strong> Pre-simplifies road shapes with Ramer-Douglas-Peucker (&epsilon; = 8 m) and converts local Addis coordinates via tangent-plane projection. Each GPS ping searches a sliding window around the previous segment index in <em>O(1)</em> amortized time, scoring distance plus heading alignment (&Delta;&theta;) to reject opposite-direction curb jumps at squares like Piassa or Meskel Square.</li>
+    <li><strong>Off-Route &amp; Terminal Turnaround:</strong> Pings &gt; 80 m off the polyline for 3 consecutive updates flag <code>OFF_ROUTE</code> to the Admin Command Center. Near the end terminus (&le; 220 m remaining), 3 aligned pings or 20s dwell along the reverse road curve cleanly flip <code>outbound</code> &harr; <code>inbound</code>.</li>
+    <li><strong>Smoothed ETA &amp; Dwell Time:</strong> Speed uses an Exponential Moving Average (&tau; = 12s time constant, clamped to 3.0–16.7 m/s during brief traffic pauses so a 5-second red light does not distort ETA). Final ETA adds <strong>20 seconds per intermediate stop</strong> ahead of the bus.</li>
+    <li><strong>Next-Stop Geofence Banner:</strong> Classifies every bus against its next upcoming stop as <code>AT_STOP</code> (&le; 60 m), <code>APPROACHING</code> (&le; 350 m or &le; 90s ETA, firing <code>bus:stop-approach</code>), or <code>EN_ROUTE</code>.</li>
+    <li><strong>Shortest-Path Trip Planner (<code>planner.service.ts</code>):</strong> Builds a <strong>5,480-node</strong> state-space graph of <code>(routeCode, direction, stopId)</code> tuples plus a 250 m spatial grid for cross-route walking transfers (180s transfer penalty). Queries run Dijkstra in &lt; 3 ms and enrich boarding legs with live next-bus ETAs.</li>
+  </ul>
+
+  <h2>7. Security Design &amp; Threat Matrix</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:28%">Threat / Attack Vector</th>
+        <th style="width:72%">Mitigation Implemented</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td>Credential theft / enumeration</td><td><code>bcrypt</code> salted hashes; responses strip <code>passwordHash</code>; identical 401 message on bad email or password.</td></tr>
+      <tr><td>Privilege escalation</td><td>Signup rejects <code>admin</code> role via DTO; Admin account seeded strictly from <code>.env</code>; global fail-closed <code>JwtAuthGuard</code> + <code>RolesGuard</code>.</td></tr>
+      <tr><td>Remote bus GPS hijacking</td><td>Crew telemetry checks assigned <code>driverId</code>/<code>ticketerId</code>; manual takeover validates physical proximity or BLE beacon; hardware pings verify HMAC signature.</td></tr>
+      <tr><td>Malicious file uploads</td><td>5 MB Multer cap, magic-byte inspection via <code>file-type</code>, pixel-capped WebP re-encoding via <code>sharp</code>, UUID-only download regex blocking path traversal.</td></tr>
+      <tr><td>Brute force, XSS &amp; API abuse</td><td>Global &amp; per-route Throttler limits; <code>helmet</code> security headers + CSP + CORS allowlist; strict DTO <code>whitelist</code> + <code>forbidNonWhitelisted</code>.</td></tr>
+      <tr><td>Prompt injection / AI outage</td><td>Server computes transit facts deterministically; AI only words facts with untrusted-input instructions and 5s timeout fallback.</td></tr>
+    </tbody>
+  </table>
+
+  <div class="page-break"></div>
+  <h2>8. Key REST Endpoints &amp; Socket.IO Channels</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:32%">Method &amp; Path</th>
+        <th style="width:20%">Access</th>
+        <th style="width:48%">Purpose</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>POST /auth/register</code>, <code>POST /auth/login</code></td><td>Public (5/m login)</td><td>Creates passenger/driver/ticketer account; returns JWT accessToken</td></tr>
+      <tr><td><code>GET /users/me</code>, <code>POST /users/me/avatar</code></td><td>Logged in</td><td>Own profile and sharp-sanitized WebP avatar upload</td></tr>
+      <tr><td><code>GET /routes</code>, <code>GET /routes/:id</code></td><td>Public</td><td>211 Addis routes (search, operator filter, full road shapes on detail)</td></tr>
+      <tr><td><code>GET /routes/terminals</code>, <code>GET /routes/stops</code></td><td>Public</td><td>41 Amharic-labeled terminals and 1,194 proximity-searchable bus stops</td></tr>
+      <tr><td><code>GET /buses</code>, <code>GET /buses/my-assigned</code></td><td>Public / Crew</td><td>Fleet vehicles; crew retrieves buses assigned to them</td></tr>
+      <tr><td><code>PATCH /buses/:id/driver|ticketer|telemetry-devices</code></td><td>Admin</td><td>Assigns driver/ticketer crew and binds OBD hardware / BLE beacon IDs</td></tr>
+      <tr><td><code>GET /tracking/nearest</code>, <code>GET /tracking/plan</code></td><td>Public</td><td>Directional approaching buses (excludes passed) + Dijkstra trip planner</td></tr>
+      <tr><td><code>GET /tracking/gtfs-rt/vehicle-positions</code></td><td>Public</td><td>Industry-standard GTFS-RT v2.0 JSON live vehicle positions feed</td></tr>
+      <tr><td><code>POST /tracking/telemetry/ping</code>, <code>/hardware/ping</code></td><td>Crew / HMAC Device</td><td>Live GPS, battery, signal, BLE &amp; crowd ingestion (300/min limit)</td></tr>
+      <tr><td><code>POST /tracking/crew/heartbeat|handover|takeover</code></td><td>Driver / Ticketer</td><td>Standby keepalive, manual lease handover, and anti-spoofed takeover</td></tr>
+      <tr><td><code>POST /tracking/ble/challenge</code>, <code>/ble/pair</code></td><td>Driver / Ticketer</td><td>Web Bluetooth beacon challenge nonce &amp; RSSI/HMAC verification</td></tr>
+      <tr><td><code>GET /tracking/admin/fleet-health</code></td><td>Admin</td><td>Live connection matrix summary, per-bus lease health, and alert feed</td></tr>
+      <tr><td><code>POST /reports</code>, <code>GET /reports</code>, <code>PATCH /reports/:id/status</code></td><td>Logged in / Admin</td><td>Incident reports with optional photo and admin status triage</td></tr>
+      <tr><td><code>POST /assistant/ask</code></td><td>Logged in (5/m)</td><td>AI or deterministic fallback transit Q&amp;A grounded in live data</td></tr>
+      <tr><td><code>WS subscribe</code>, <code>crew:*</code>, <code>admin:subscribe-fleet</code></td><td>Public / JWT Socket</td><td><code>bus:position</code>, <code>bus:stop-approach</code>, <code>crew:promote-telemetry</code>, <code>admin:fleet-health</code></td></tr>
+    </tbody>
+  </table>
+
+  <h2>9. Capstone Defense Guide &amp; Next Iteration Roadmap</h2>
+  <div class="callout callout-blue">
+    <strong>Quick Answers for Presentation Defense:</strong>
+    <ul>
+      <li><strong>Why a Guard instead of Middleware for Auth?</strong> Middleware has only raw Express <code>req/res</code> and cannot inspect handler decorators like <code>@Public()</code> or <code>@Roles()</code> via <code>Reflector</code>. Guards run inside NestJS's ExecutionContext.</li>
+      <li><strong>What happens if two crew phones ping the same bus concurrently?</strong> <code>TelemetryService</code> arbitrates every ping through the 5-tier priority lease and 30s manual lock hysteresis, rejecting lower-priority or un-converged stale updates cleanly without bus teleportation.</li>
+      <li><strong>What changes when migrating from in-memory Maps to PostgreSQL + PostGIS?</strong> Only the internal repository calls inside services (<code>RoutesService</code>, <code>UsersService</code>, <code>TrackingService</code>); all controllers, DTOs, Socket.IO events, and frontend contracts stay identical, while <code>snapToPath</code> can offload to <code>ST_LineLocatePoint</code>.</li>
+      <li><strong>What if the Anthropic AI service is down or slow?</strong> <code>AiService</code> aborts after <code>AI_TIMEOUT_MS</code> (5s) using <code>AbortSignal.timeout()</code>, and <code>AssistantService</code> immediately serves a factually accurate fallback sentence built from <code>TrackingService.findNearestBuses()</code>.</li>
+    </ul>
+  </div>
+
+  <p class="footer-note">
+    <strong>VelocityTrack v2.0</strong> · Built with NestJS, TypeScript, Socket.IO, React, Leaflet, and verified AddisMap/OSRM Addis Ababa transit data. Run locally with <code>npm install &amp;&amp; npm run build:all &amp;&amp; npm run start:dev</code>, then open <code>http://localhost:3000</code> (App) and <code>http://localhost:3000/docs</code> (Swagger).
+  </p>
+</body>
+</html>

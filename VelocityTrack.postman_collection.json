@@ -1,0 +1,307 @@
+{
+  "info": {
+    "_postman_id": "a7e5c6b0-4e21-4d8e-b71d-velocitytrack-v2",
+    "name": "VelocityTrack API v2.0 (Addis Ababa Transit)",
+    "description": "Complete REST collection covering Auth, Users, 211 Addis Ababa Routes/Terminals/Stops, Fleet & Crew, Telemetry & BLE Failover, Dijkstra Trip Planner, GTFS-RT, Reports, and Grounded AI Assistant.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000" },
+    { "key": "accessToken", "value": "" },
+    { "key": "busId", "value": "" },
+    { "key": "challengeId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1. Health & Docs",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" }
+        }
+      ]
+    },
+    {
+      "name": "2. Auth & Users",
+      "item": [
+        {
+          "name": "POST /auth/register (Passenger / Driver / Ticketer)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Abebe Bikila\",\n  \"email\": \"abebe@velocitytrack.et\",\n  \"password\": \"VelocityDemo123!\",\n  \"role\": \"passenger\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "POST /auth/login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.data && json.data.accessToken) { pm.collectionVariables.set('accessToken', json.data.accessToken); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"driver56@velocitytrack.et\",\n  \"password\": \"VelocityDemo123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "GET /users/me",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/users/me"
+          }
+        },
+        {
+          "name": "POST /users/me/avatar",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "body": { "mode": "formdata", "formdata": [{ "key": "file", "type": "file", "src": "" }] },
+            "url": "{{baseUrl}}/users/me/avatar"
+          }
+        },
+        {
+          "name": "GET /users?role=driver (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/users?role=driver"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Addis Ababa Routes, Terminals & Stops",
+      "item": [
+        {
+          "name": "GET /routes (Compact 211 routes)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/routes" }
+        },
+        {
+          "name": "GET /routes/56 (Route 56 with full road polylines)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/routes/56" }
+        },
+        {
+          "name": "GET /routes/V-01 (Green Addis electric corridor)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/routes/V-01" }
+        },
+        {
+          "name": "GET /routes/terminals (41 curated terminals)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/routes/terminals" }
+        },
+        {
+          "name": "GET /routes/stops?q=Meskel&limit=10",
+          "request": { "method": "GET", "url": "{{baseUrl}}/routes/stops?q=Meskel&limit=10" }
+        }
+      ]
+    },
+    {
+      "name": "4. Fleet & Crew",
+      "item": [
+        {
+          "name": "GET /buses",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.data && json.data.length > 0) { pm.collectionVariables.set('busId', json.data[0].id); }"
+                ]
+              }
+            }
+          ],
+          "request": { "method": "GET", "url": "{{baseUrl}}/buses" }
+        },
+        {
+          "name": "GET /buses/my-assigned (Crew)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/buses/my-assigned"
+          }
+        },
+        {
+          "name": "PATCH /buses/:id/ticketer (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"ticketerId\": null\n}" },
+            "url": "{{baseUrl}}/buses/{{busId}}/ticketer"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Live Tracking, Trip Planner, BLE & Failover",
+      "item": [
+        {
+          "name": "GET /tracking/buses?route=56",
+          "request": { "method": "GET", "url": "{{baseUrl}}/tracking/buses?route=56" }
+        },
+        {
+          "name": "GET /tracking/nearest (Meskel Square outbound)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/tracking/nearest?routeCode=56&direction=outbound&lat=9.0105&lng=38.7615"
+          }
+        },
+        {
+          "name": "GET /tracking/plan (Dijkstra Piassa -> Megenagna)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/tracking/plan?fromLat=9.03659&fromLng=38.75220&toLat=9.02032&toLng=38.80267&maxTransfers=1"
+          }
+        },
+        {
+          "name": "GET /tracking/gtfs-rt/vehicle-positions",
+          "request": { "method": "GET", "url": "{{baseUrl}}/tracking/gtfs-rt/vehicle-positions" }
+        },
+        {
+          "name": "POST /tracking/ble/challenge",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.data && json.data.challengeId) { pm.collectionVariables.set('challengeId', json.data.challengeId); }"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"busId\": \"{{busId}}\"\n}" },
+            "url": "{{baseUrl}}/tracking/ble/challenge"
+          }
+        },
+        {
+          "name": "POST /tracking/telemetry/ping",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"busId\": \"{{busId}}\",\n  \"lat\": 9.0345,\n  \"lng\": 38.7625,\n  \"speedMps\": 6.2,\n  \"headingDeg\": 180,\n  \"accuracyMeters\": 8,\n  \"batteryPct\": 84,\n  \"signalQuality\": \"good\",\n  \"crowdLevel\": \"medium\"\n}"
+            },
+            "url": "{{baseUrl}}/tracking/telemetry/ping"
+          }
+        },
+        {
+          "name": "POST /tracking/crew/handover",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"busId\": \"{{busId}}\",\n  \"reason\": \"Shift handover to Ticketer\"\n}" },
+            "url": "{{baseUrl}}/tracking/crew/handover"
+          }
+        },
+        {
+          "name": "POST /tracking/crew/takeover",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"busId\": \"{{busId}}\",\n  \"lat\": 9.0345,\n  \"lng\": 38.7625,\n  \"reason\": \"Ticketer one-tap takeover\"\n}"
+            },
+            "url": "{{baseUrl}}/tracking/crew/takeover"
+          }
+        },
+        {
+          "name": "GET /tracking/admin/fleet-health (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/tracking/admin/fleet-health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Reports & Transit Assistant",
+      "item": [
+        {
+          "name": "POST /reports (Multipart + optional photo)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "busId", "value": "{{busId}}", "type": "text" },
+                { "key": "type", "value": "delay", "type": "text" },
+                { "key": "description", "value": "Heavy traffic near Gotera interchange", "type": "text" }
+              ]
+            },
+            "url": "{{baseUrl}}/reports"
+          }
+        },
+        {
+          "name": "GET /reports/mine",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/reports/mine"
+          }
+        },
+        {
+          "name": "GET /reports (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/reports"
+          }
+        },
+        {
+          "name": "POST /assistant/ask",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routeCode\": \"56\",\n  \"direction\": \"outbound\",\n  \"lat\": 9.0105,\n  \"lng\": 38.7615,\n  \"question\": \"When is the next bus 56 arriving at Meskel Square?\"\n}"
+            },
+            "url": "{{baseUrl}}/assistant/ask"
+          }
+        }
+      ]
+    }
+  ]
+}
