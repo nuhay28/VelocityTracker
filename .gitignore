@@ -58,4 +58,12 @@ pids
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
+# Web frontend dependencies and build output
+web/node_modules/
+web/dist/
+
+# Original root input exports (archived in data/source/)
+gemini-code-*.json
+gemini-code-*.ts
+
 uploads/
