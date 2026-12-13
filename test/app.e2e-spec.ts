@@ -1,29 +1,382 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { createHmac } from 'crypto';
+import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { AppModule } from './../src/app.module.js';
+import { AllExceptionsFilter } from '../src/common/filters/all-exceptions.filter.js';
+import { ResponseInterceptor } from '../src/common/interceptors/response.interceptor.js';
 
-describe('AppController (e2e)', () => {
+interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+}
+
+describe('VelocityTrack API (e2e)', () => {
   let app: INestApplication<App>;
+  let baseUrl: string;
+  let adminToken: string;
+  let driverToken: string;
+  let ticketerToken: string;
+  let passengerToken: string;
+  let bus56Id: string;
+  let bus56HwId: string;
 
-  beforeEach(async () => {
+  beforeAll(async () => {
+    process.env.JWT_SECRET = 'e2e-test-jwt-secret-99999999';
+    process.env.ADMIN_EMAIL = 'admin@velocitytrack.et';
+    process.env.ADMIN_PASSWORD = 'AdminE2ePassword123!';
+    process.env.SEED_DEMO_CREW = 'true';
+    process.env.DEMO_USER_PASSWORD = 'VelocityDemo123!';
+    process.env.DEVICE_INGEST_SECRET = 'e2e-device-secret';
+    process.env.SIMULATOR_ENABLED = 'true';
+    process.env.SIMULATOR_SPEEDUP = '1';
+    process.env.WATCHDOG_ENABLED = 'false';
+
+    const { AppModule } = await import('../src/app.module.js');
+
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
 
     app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    );
+    app.useGlobalFilters(new AllExceptionsFilter());
+    app.useGlobalInterceptors(new ResponseInterceptor());
     await app.init();
+    await app.listen(0);
+    baseUrl = (await app.getUrl()).replace('[::1]', '127.0.0.1');
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
+  afterAll(async () => {
+    if (app) {
+      await app.close();
+    }
   });
 
-  afterEach(async () => {
-    await app.close();
+  it('serves GET /health with full transit network stats', async () => {
+    const res = await request(app.getHttpServer()).get('/health').expect(200);
+    const body = res.body as ApiEnvelope<{
+      status: string;
+      service: string;
+      routesCount: number;
+      stopsCount: number;
+      terminalsCount: number;
+      activeBuses: number;
+    }>;
+    expect(body.success).toBe(true);
+    expect(body.data.status).toBe('ok');
+    expect(body.data.service).toBe('VelocityTrack API');
+    expect(body.data.routesCount).toBe(211);
+    expect(body.data.stopsCount).toBe(1194);
+    expect(body.data.terminalsCount).toBe(41);
+    expect(body.data.activeBuses).toBeGreaterThanOrEqual(40);
+  });
+
+  it('browses routes, terminals, stops, and resolves Route 56, SH027, and Green Addis V-01 with shapes', async () => {
+    const listRes = await request(app.getHttpServer()).get('/routes').expect(200);
+    const routesBody = listRes.body as ApiEnvelope<Array<{ code: string; directions: { outbound: { shape: unknown[] } } }>>;
+    expect(routesBody.data).toHaveLength(211);
+    expect(routesBody.data[0].directions.outbound.shape).toEqual([]);
+
+    const r56Res = await request(app.getHttpServer()).get('/routes/56').expect(200);
+    const r56Body = r56Res.body as ApiEnvelope<{ code: string; directions: { outbound: { shape: unknown[] } } }>;
+    expect(r56Body.data.code).toBe('AB056');
+    expect(r56Body.data.directions.outbound.shape.length).toBeGreaterThan(10);
+
+    const sh27Res = await request(app.getHttpServer()).get('/routes/SH027').expect(200);
+    expect((sh27Res.body as ApiEnvelope<{ operator: string }>).data.operator).toBe('Sheger');
+
+    const v01Res = await request(app.getHttpServer()).get('/routes/V-01').expect(200);
+    expect((v01Res.body as ApiEnvelope<{ operator: string; fareEtb: number }>).data.operator).toBe('Green Addis');
+
+    const termRes = await request(app.getHttpServer()).get('/routes/terminals').expect(200);
+    const terms = (termRes.body as ApiEnvelope<Array<{ id: string; nameAm?: string }>>).data;
+    expect(terms).toHaveLength(41);
+    expect(terms.some((t) => Boolean(t.nameAm))).toBe(true);
+
+    const stopRes = await request(app.getHttpServer())
+      .get('/routes/stops?q=Meskel&limit=10')
+      .expect(200);
+    expect((stopRes.body as ApiEnvelope<Array<{ name: string }>>).data.length).toBeGreaterThan(0);
+  });
+
+  it('enforces registration role rules, logs in seeded crew, and filters GET /users?role=', async () => {
+    // Admin self-registration must be rejected
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({
+        name: 'Blocked Admin',
+        email: 'bad-admin@velocitytrack.et',
+        password: 'Password123!',
+        role: 'admin',
+      })
+      .expect(400);
+
+    // Ticketer self-registration succeeds
+    const regTicketer = await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({
+        name: 'New Ticketer',
+        email: 'new-ticketer@velocitytrack.et',
+        password: 'Password123!',
+        role: 'ticketer',
+      })
+      .expect(201);
+    expect((regTicketer.body as ApiEnvelope<{ passwordHash?: string; role: string }>).data.passwordHash).toBeUndefined();
+    expect((regTicketer.body as ApiEnvelope<{ role: string }>).data.role).toBe('ticketer');
+
+    const adminLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'admin@velocitytrack.et', password: 'AdminE2ePassword123!' })
+      .expect(200);
+    adminToken = (adminLogin.body as ApiEnvelope<{ accessToken: string }>).data.accessToken;
+
+    const driverLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'driver56@velocitytrack.et', password: 'VelocityDemo123!' })
+      .expect(200);
+    driverToken = (driverLogin.body as ApiEnvelope<{ accessToken: string }>).data.accessToken;
+
+    const ticketerLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'ticketer56@velocitytrack.et', password: 'VelocityDemo123!' })
+      .expect(200);
+    ticketerToken = (ticketerLogin.body as ApiEnvelope<{ accessToken: string }>).data.accessToken;
+
+    const riderLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'rider@velocitytrack.et', password: 'VelocityDemo123!' })
+      .expect(200);
+    passengerToken = (riderLogin.body as ApiEnvelope<{ accessToken: string }>).data.accessToken;
+
+    // Non-admin blocked from GET /users
+    await request(app.getHttpServer())
+      .get('/users')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .expect(403);
+
+    const ticketersRes = await request(app.getHttpServer())
+      .get('/users?role=ticketer')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const ticketers = (ticketersRes.body as ApiEnvelope<Array<{ id: string; role: string; passwordHash?: string }>>).data;
+    expect(ticketers.length).toBeGreaterThanOrEqual(3);
+    expect(ticketers.every((u) => u.role === 'ticketer' && u.passwordHash === undefined)).toBe(true);
+
+    // Admin can assign ticketer & telemetry devices to a bus
+    const busListRes = await request(app.getHttpServer()).get('/buses?routeCode=56').expect(200);
+    const bus56003 = (busListRes.body as ApiEnvelope<Array<{ id: string; plateNumber: string }>>).data.find(
+      (b) => b.plateNumber === 'AA-56003',
+    );
+    expect(bus56003).toBeDefined();
+    await request(app.getHttpServer())
+      .patch(`/buses/${bus56003?.id}/ticketer`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ticketerId: ticketers[0].id })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/buses/${bus56003?.id}/telemetry-devices`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ hardwareDeviceId: 'VT-HW-5603', bleBeaconId: 'VT-BLE-5603' })
+      .expect(200);
+  });
+
+  it('retrieves assigned buses, runs BLE pairing, crew ping, handover, hardware ping, and fleet health', async () => {
+    const assignedRes = await request(app.getHttpServer())
+      .get('/buses/my-assigned')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .expect(200);
+    const assigned = (assignedRes.body as ApiEnvelope<Array<{ id: string; plateNumber: string; hardwareDeviceId: string | null }>>).data;
+    const bus56 = assigned.find((b) => b.plateNumber === 'AA-56001');
+    expect(bus56).toBeDefined();
+    bus56Id = bus56?.id ?? '';
+    bus56HwId = bus56?.hardwareDeviceId ?? 'VT-HW-5601';
+
+    // 1. Driver BLE challenge & pair
+    const challengeRes = await request(app.getHttpServer())
+      .post('/tracking/ble/challenge')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ busId: bus56Id })
+      .expect(200);
+    const challenge = (challengeRes.body as ApiEnvelope<{ challengeId: string; nonce: string }>).data;
+
+    const bleSig = createHmac('sha256', 'e2e-device-secret').update(challenge.nonce).digest('hex');
+    const pairRes = await request(app.getHttpServer())
+      .post('/tracking/ble/pair')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        busId: bus56Id,
+        challengeId: challenge.challengeId,
+        beaconId: 'VT-BLE-5601',
+        rssi: -60,
+        signature: bleSig,
+      })
+      .expect(200);
+    expect((pairRes.body as ApiEnvelope<{ activeSource: string }>).data.activeSource).toBe('BLE_VEHICLE_LINK');
+
+    // 2. Driver ping + Ticketer heartbeat + Manual handover
+    const pingRes = await request(app.getHttpServer())
+      .post('/tracking/telemetry/ping')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        busId: bus56Id,
+        lat: 9.0345,
+        lng: 38.7625,
+        speedMps: 6,
+        batteryPct: 82,
+        signalQuality: 'good',
+        bleConnected: true,
+      })
+      .expect(200);
+    expect((pingRes.body as ApiEnvelope<{ position: { isSimulated: boolean; source: string } }>).data.position.isSimulated).toBe(false);
+
+    await request(app.getHttpServer())
+      .post('/tracking/crew/heartbeat')
+      .set('Authorization', `Bearer ${ticketerToken}`)
+      .send({ busId: bus56Id, armed: true, batteryPct: 92, signalQuality: 'good' })
+      .expect(200);
+
+    const handoverRes = await request(app.getHttpServer())
+      .post('/tracking/crew/handover')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({ busId: bus56Id, reason: 'Driver swapping shift' })
+      .expect(200);
+    expect((handoverRes.body as ApiEnvelope<{ activeSource: string }>).data.activeSource).toBe('TICKETER_FAILOVER');
+
+    // 3. Hardware ping guard check + override
+    await request(app.getHttpServer())
+      .post('/tracking/hardware/ping')
+      .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615 })
+      .expect(401);
+
+    const hwSig = createHmac('sha256', 'e2e-device-secret')
+      .update(`${bus56HwId}:9.0105:38.7615`)
+      .digest('hex');
+    const hwRes = await request(app.getHttpServer())
+      .post('/tracking/hardware/ping')
+      .set('X-Device-Signature', hwSig)
+      .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615, speedMps: 7 })
+      .expect(200);
+    expect((hwRes.body as ApiEnvelope<{ activeSource: string }>).data.activeSource).toBe('HARDWARE_GPS');
+
+    // 4. Admin fleet health snapshot
+    const healthRes = await request(app.getHttpServer())
+      .get('/tracking/admin/fleet-health')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    const fleet = (healthRes.body as ApiEnvelope<{ summary: { liveHardware: number } }>).data;
+    expect(fleet.summary.liveHardware).toBeGreaterThanOrEqual(1);
+  });
+
+  it('plans multi-route trips, computes nearest buses, and answers assistant queries', async () => {
+    const nearestRes = await request(app.getHttpServer())
+      .get('/tracking/nearest?routeCode=56&direction=outbound&lat=9.0105&lng=38.7615')
+      .expect(200);
+    const nearestBody = (nearestRes.body as ApiEnvelope<{
+      route: { code: string };
+      stop: { name: string };
+      buses: Array<{ busId: string; etaMinutes: number }>;
+    }>).data;
+    expect(nearestBody.route.code).toBe('AB056');
+    expect(nearestBody.stop.name).toBeTruthy();
+    expect(Array.isArray(nearestBody.buses)).toBe(true);
+
+    const planRes = await request(app.getHttpServer())
+      .get('/tracking/plan?fromStopId=stop_shero_meda_2&toLat=9.02032&toLng=38.80267')
+      .expect(200);
+    const plans = (planRes.body as ApiEnvelope<Array<{ legs: unknown[] }>>).data;
+    expect(plans.length).toBeGreaterThan(0);
+
+    const askRes = await request(app.getHttpServer())
+      .post('/assistant/ask')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        routeCode: '56',
+        direction: 'outbound',
+        lat: 9.0105,
+        lng: 38.7615,
+        question: 'When is the next bus coming?',
+      })
+      .expect(200);
+    const askBody = (askRes.body as ApiEnvelope<{ source: string; answer: string }>).data;
+    expect(askBody.source).toBe('fallback');
+    expect(typeof askBody.answer).toBe('string');
+
+    const gtfsRtRes = await request(app.getHttpServer())
+      .get('/tracking/gtfs-rt/vehicle-positions')
+      .expect(200);
+    const gtfsRtBody = (gtfsRtRes.body as ApiEnvelope<{
+      header: { gtfs_realtime_version: string };
+      entity: Array<{ id: string }>;
+    }>).data;
+    expect(gtfsRtBody.header.gtfs_realtime_version).toBe('2.0');
+    expect(gtfsRtBody.entity.length).toBeGreaterThanOrEqual(40);
+  });
+
+  it('allows sustained 2s crew telemetry pings above 30 req/min without HTTP 429', async () => {
+    for (let i = 0; i < 35; i++) {
+      await request(app.getHttpServer())
+        .post('/tracking/telemetry/ping')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({
+          busId: bus56Id,
+          lat: 9.0345 + i * 0.0001,
+          lng: 38.7625,
+          speedMps: 6,
+          batteryPct: 80,
+          signalQuality: 'good',
+          crowdLevel: 'medium',
+        })
+        .expect(200);
+    }
+  });
+
+  it('supports Socket.IO route subscription and authenticated admin/crew events', async () => {
+    const passengerSocket: Socket = io(baseUrl, { transports: ['websocket'] });
+    await new Promise<void>((resolve) => passengerSocket.on('connect', () => resolve()));
+
+    const subAck = await new Promise<{ ok: boolean; positions: unknown[] }>((resolve) => {
+      passengerSocket.emit('subscribe', { routeCode: '56' }, (ack: { ok: boolean; positions: unknown[] }) => {
+        resolve(ack);
+      });
+    });
+    expect(subAck.ok).toBe(true);
+    expect(subAck.positions.length).toBe(6);
+
+    const allAck = await new Promise<{ ok: boolean; positions: unknown[] }>((resolve) => {
+      passengerSocket.emit('subscribe', { routeCode: 'all' }, (ack: { ok: boolean; positions: unknown[] }) => resolve(ack));
+    });
+    expect(allAck.ok).toBe(true);
+    expect(allAck.positions.length).toBeGreaterThanOrEqual(36);
+    passengerSocket.disconnect();
+
+    const driverSocket: Socket = io(baseUrl, {
+      transports: ['websocket'],
+      auth: { token: driverToken },
+    });
+    await new Promise<void>((resolve) => driverSocket.on('connect', () => resolve()));
+    const regAck = await new Promise<{ ok: boolean; busId: string }>((resolve) => {
+      driverSocket.emit('crew:register', { busId: bus56Id }, (ack: { ok: boolean; busId: string }) => resolve(ack));
+    });
+    expect(regAck.ok).toBe(true);
+    expect(regAck.busId).toBe(bus56Id);
+    driverSocket.disconnect();
+
+    const adminSocket: Socket = io(baseUrl, {
+      transports: ['websocket'],
+      auth: { token: adminToken },
+    });
+    await new Promise<void>((resolve) => adminSocket.on('connect', () => resolve()));
+    const adminAck = await new Promise<{ ok: boolean; snapshot: { summary: { totalBuses: number } } }>((resolve) => {
+      adminSocket.emit('admin:subscribe-fleet', {}, (ack: { ok: boolean; snapshot: { summary: { totalBuses: number } } }) =>
+        resolve(ack),
+      );
+    });
+    expect(adminAck.ok).toBe(true);
+    expect(adminAck.snapshot.summary.totalBuses).toBeGreaterThanOrEqual(36);
+    adminSocket.disconnect();
   });
 });

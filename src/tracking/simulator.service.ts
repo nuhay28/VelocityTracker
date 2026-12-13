@@ -3,8 +3,9 @@ import { ConfigService } from '@nestjs/config';
 import { Bus, BusDirection } from '../buses/bus.interface.js';
 import { BusesService } from '../buses/buses.service.js';
 import { RoutesService } from '../routes/routes.service.js';
-import { buildDirectionalPath, DirectionalPath, pointAt } from './path.util.js';
-import { TrackingGateway } from './tracking.gateway.js';
+import { DirectionalPath, pointAt } from './path.util.js';
+import { TelemetryService } from './telemetry.service.js';
+import { TrackingBroadcaster } from './tracking.broadcaster.js';
 import { TrackingService } from './tracking.service.js';
 
 const TICK_MS = 2000;
@@ -30,17 +31,18 @@ export class SimulatorService implements OnModuleInit, OnModuleDestroy {
     private readonly buses: BusesService,
     private readonly routes: RoutesService,
     private readonly tracking: TrackingService,
-    private readonly gateway: TrackingGateway,
+    private readonly telemetry: TelemetryService,
+    private readonly broadcaster: TrackingBroadcaster,
   ) {}
 
-  onModuleInit() {
+  onModuleInit(): void {
     if (this.config.get<string>('SIMULATOR_ENABLED') === 'false') {
       this.logger.log('Simulator disabled');
       return;
     }
     this.speedup = Number(this.config.get<string>('SIMULATOR_SPEEDUP')) || 1;
 
-    // Buses sharing a route and direction start spread out along it
+    // Buses sharing a route and direction start staggered evenly along the road path
     const groups = new Map<string, Bus[]>();
     for (const bus of this.buses.findAll()) {
       const key = `${bus.routeId}:${bus.direction}`;
@@ -49,7 +51,7 @@ export class SimulatorService implements OnModuleInit, OnModuleDestroy {
     for (const group of groups.values()) {
       group.forEach((bus, index) => {
         const route = this.routes.findOne(bus.routeId);
-        const path = buildDirectionalPath(route.stops, bus.direction);
+        const path = this.tracking.getDirectionalPath(route, bus.direction);
         this.sims.push({
           busId: bus.id,
           plateNumber: bus.plateNumber,
@@ -62,34 +64,42 @@ export class SimulatorService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    this.tick(); // publish first positions right away
+    this.tick(); // publish initial positions right away
     this.timer = setInterval(() => this.tick(), TICK_MS);
+    this.timer.unref();
     this.logger.log(`Simulating ${this.sims.length} buses (speedup x${this.speedup})`);
   }
 
-  onModuleDestroy() {
-    if (this.timer) clearInterval(this.timer);
+  onModuleDestroy(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = undefined;
+    }
   }
 
-  private tick() {
+  private tick(): void {
+    const now = Date.now();
     for (const sim of this.sims) {
-      const speedMps = (4 + Math.random() * 4) * this.speedup; // 4-8 m/s is about 14-29 km/h
+      if (!this.telemetry.isSimulatedControlActive(sim.busId)) {
+        continue;
+      }
+
+      const speedMps = (4 + Math.random() * 4) * this.speedup; // 4-8 m/s baseline (~14-29 km/h)
       sim.progressM += speedMps * (TICK_MS / 1000);
-      if (sim.progressM >= sim.path.total) sim.progressM = 0; // trip finished: restart at the first stop
+      if (sim.progressM >= sim.path.total) {
+        sim.progressM = 0;
+      }
 
       const { lat, lng } = pointAt(sim.path, sim.progressM);
-      const position = this.tracking.update({
-        busId: sim.busId,
-        plateNumber: sim.plateNumber,
-        routeCode: sim.routeCode,
-        direction: sim.direction,
+      const position = this.telemetry.buildSimulatorPosition(
+        sim.busId,
+        sim.progressM,
         lat,
         lng,
         speedMps,
-        progressM: sim.progressM,
-        updatedAt: new Date().toISOString(),
-      });
-      this.gateway.broadcast(position);
+        now,
+      );
+      this.broadcaster.broadcastPosition(position);
     }
   }
 }

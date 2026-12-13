@@ -1,15 +1,29 @@
 import { Module } from '@nestjs/common';
 import { BusesModule } from '../buses/buses.module.js';
 import { RoutesModule } from '../routes/routes.module.js';
+import { HardwareAuthGuard } from './guards/hardware-auth.guard.js';
+import { PlannerService } from './planner.service.js';
 import { SimulatorService } from './simulator.service.js';
+import { TelemetryService } from './telemetry.service.js';
+import { TrackingBroadcaster } from './tracking.broadcaster.js';
 import { TrackingController } from './tracking.controller.js';
 import { TrackingGateway } from './tracking.gateway.js';
 import { TrackingService } from './tracking.service.js';
+import { WatchdogService } from './watchdog.service.js';
 
 @Module({
   imports: [RoutesModule, BusesModule],
   controllers: [TrackingController],
-  providers: [TrackingService, TrackingGateway, SimulatorService],
-  exports: [TrackingService], // so the assistant can use the nearest-bus logic
+  providers: [
+    TrackingBroadcaster,
+    TrackingService,
+    TelemetryService,
+    WatchdogService,
+    PlannerService,
+    SimulatorService,
+    HardwareAuthGuard,
+    TrackingGateway,
+  ],
+  exports: [TrackingService, TelemetryService, PlannerService],
 })
 export class TrackingModule {}
