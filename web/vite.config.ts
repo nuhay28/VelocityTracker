@@ -28,6 +28,7 @@ export default defineConfig({
       '/ml': { target: backendUrl, changeOrigin: true },
       '/buses': { target: backendUrl, changeOrigin: true },
       '/tracking': { target: backendUrl, changeOrigin: true },
+      '/api': { target: backendUrl, changeOrigin: true },
       '/reports': { target: backendUrl, changeOrigin: true },
       '/assistant': { target: backendUrl, changeOrigin: true },
       '/uploads': { target: backendUrl, changeOrigin: true },

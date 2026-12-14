@@ -4,6 +4,7 @@ import {
   Loader2,
   LogIn,
   Map as MapIcon,
+  Radio,
   Shield,
   User as UserIcon,
 } from 'lucide-react';
@@ -17,6 +18,9 @@ const CrewCockpit = lazy(() =>
 );
 const AdminConsole = lazy(() =>
   import('./components/admin/AdminConsole').then((m) => ({ default: m.AdminConsole })),
+);
+const DriverBroadcaster = lazy(() =>
+  import('./pages/DriverBroadcaster').then((m) => ({ default: m.DriverBroadcaster })),
 );
 import {
   api,
@@ -50,9 +54,15 @@ import type {
   StopApproachEvent,
 } from './types/transit';
 
-type WorkspaceView = 'rider' | 'crew' | 'admin';
+type WorkspaceView = 'rider' | 'driver' | 'crew' | 'admin';
+
+function isDriverPath(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.replace(/\/+$/, '') === '/driver';
+}
 
 function defaultViewForRole(user: PublicUser | null): WorkspaceView {
+  if (isDriverPath()) return 'driver';
   if (!user) return 'rider';
   if (user.role === 'admin') return 'admin';
   if (user.role === 'driver' || user.role === 'ticketer') return 'crew';
@@ -62,10 +72,20 @@ function defaultViewForRole(user: PublicUser | null): WorkspaceView {
 export function App() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<PublicUser | null>(() => getStoredUser());
-  const [guestMode, setGuestMode] = useState<boolean>(false);
+  const [guestMode, setGuestMode] = useState<boolean>(() => isDriverPath());
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     defaultViewForRole(getStoredUser()),
   );
+
+  const navigateView = useCallback((view: WorkspaceView) => {
+    setActiveView(view);
+    if (typeof window !== 'undefined') {
+      const targetPath = view === 'driver' ? '/driver' : '/';
+      if (window.location.pathname !== targetPath) {
+        window.history.replaceState(null, '', targetPath);
+      }
+    }
+  }, []);
 
   const [routes, setRoutes] = useState<BusRoute[]>([]);
   const [terminals, setTerminals] = useState<AddisTerminal[]>([]);
@@ -433,7 +453,7 @@ export function App() {
     setToken(session.accessToken);
     setUser(session.user);
     setGuestMode(false);
-    setActiveView(defaultViewForRole(session.user));
+    navigateView(defaultViewForRole(session.user));
   };
 
   const handleSignOut = () => {
@@ -442,7 +462,7 @@ export function App() {
     setUser(null);
     setGuestMode(false);
     setProfileOpen(false);
-    setActiveView('rider');
+    navigateView('rider');
   };
 
   // Show Onboarding / Sign-In screen when unauthenticated and not exploring as guest
@@ -452,7 +472,7 @@ export function App() {
         onAuthenticated={handleAuthenticated}
         onContinueAsGuest={() => {
           setGuestMode(true);
-          setActiveView('rider');
+          navigateView('rider');
         }}
       />
     );
@@ -472,11 +492,7 @@ export function App() {
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span
-                className={`font-display text-sm font-extrabold tracking-tight text-[#111318] whitespace-nowrap ${
-                  canAccessCrew ? 'hidden sm:inline' : 'inline'
-                }`}
-              >
+              <span className="font-display text-sm font-extrabold tracking-tight text-[#111318] whitespace-nowrap hidden sm:inline">
                 VelocityTrack
               </span>
               <span className="hidden md:inline-block rounded bg-[#F6F7F9] border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] font-bold text-[#5C6472]">
@@ -499,11 +515,11 @@ export function App() {
         </div>
 
         {/* Center Workspace Switcher (Role-Gated) */}
-        <nav className="flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1 shrink-0">
+        <nav className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveView('rider')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+            onClick={() => navigateView('rider')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
               activeView === 'rider'
                 ? 'bg-[#111318] text-white'
                 : 'text-[#5C6472] hover:text-[#111318]'
@@ -514,11 +530,25 @@ export function App() {
             <span className="sm:hidden">Map</span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => navigateView('driver')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
+              activeView === 'driver'
+                ? 'bg-[#111318] text-[#F5B800]'
+                : 'text-[#5C6472] hover:text-[#111318]'
+            }`}
+          >
+            <Radio className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden sm:inline">Driver PWA</span>
+            <span className="sm:hidden">Drive</span>
+          </button>
+
           {canAccessCrew && (
             <button
               type="button"
-              onClick={() => setActiveView('crew')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+              onClick={() => navigateView('crew')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
                 activeView === 'crew'
                   ? 'bg-[#111318] text-[#F5B800]'
                   : 'text-[#5C6472] hover:text-[#111318]'
@@ -533,8 +563,8 @@ export function App() {
           {canAccessAdmin && (
             <button
               type="button"
-              onClick={() => setActiveView('admin')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+              onClick={() => navigateView('admin')}
+              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
                 activeView === 'admin'
                   ? 'bg-[#111318] text-[#F5B800]'
                   : 'text-[#5C6472] hover:text-[#111318]'
@@ -617,6 +647,25 @@ export function App() {
             onRequireAuth={() => setGuestMode(false)}
             onDismissStopBanner={() => setStopApproachEvent(null)}
           />
+        )}
+
+        {activeView === 'driver' && (
+          <Suspense
+            fallback={
+              <div className="flex h-full items-center justify-center gap-2 text-xs font-semibold text-[#5C6472]">
+                <Loader2 className="h-4 w-4 animate-spin text-[#111318]" />
+                Loading Driver Broadcaster PWA…
+              </div>
+            }
+          >
+            <DriverBroadcaster
+              user={user}
+              routes={routes}
+              buses={buses}
+              onPositionUpdate={handleCrewPositionUpdate}
+              onRequireSignIn={() => setGuestMode(false)}
+            />
+          </Suspense>
         )}
 
         {activeView === 'crew' && user && canAccessCrew && socketClientRef.current && (

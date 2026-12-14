@@ -6,6 +6,7 @@ import { RoutesModule } from '../routes/routes.module.js';
 import { HardwareAuthGuard } from './guards/hardware-auth.guard.js';
 import { PlannerService } from './planner.service.js';
 import { SimulatorService } from './simulator.service.js';
+import { TelemetryBatchController } from './telemetry-batch.controller.js';
 import { TelemetryService } from './telemetry.service.js';
 import { TrackingBroadcaster } from './tracking.broadcaster.js';
 import { TrackingController } from './tracking.controller.js';
@@ -15,7 +16,7 @@ import { WatchdogService } from './watchdog.service.js';
 
 @Module({
   imports: [RoutesModule, BusesModule, GraphModule, MlModule],
-  controllers: [TrackingController],
+  controllers: [TrackingController, TelemetryBatchController],
   providers: [
     TrackingBroadcaster,
     TrackingService,

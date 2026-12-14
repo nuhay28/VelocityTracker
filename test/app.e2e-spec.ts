@@ -507,4 +507,86 @@ describe('VelocityTrack API (e2e)', () => {
       mlStatus.observationCount,
     );
   });
+
+  it('ingests chronological driver telemetry batches via POST /api/telemetry/batch with RBAC protection', async () => {
+    await request(app.getHttpServer())
+      .post('/api/telemetry/batch')
+      .send({
+        pings: [
+          {
+            bus_number: 'AB056',
+            plate_number: 'AA-56001',
+            lat: 9.0345,
+            lon: 38.7625,
+            recorded_at: new Date().toISOString(),
+          },
+        ],
+      })
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .post('/api/telemetry/batch')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        pings: [
+          {
+            bus_number: 'AB056',
+            plate_number: 'AA-56001',
+            lat: 9.0345,
+            lon: 38.7625,
+            recorded_at: new Date().toISOString(),
+          },
+        ],
+      })
+      .expect(403);
+
+    const t0 = Date.now() - 8000;
+    const batchRes = await request(app.getHttpServer())
+      .post('/api/telemetry/batch')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        pings: [
+          {
+            trip_id: 'trip_e2e_batch_1',
+            busId: bus56Id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56001',
+            lat: 9.0345,
+            lon: 38.7625,
+            speed_kmh: 24,
+            heading: 180,
+            accuracy_m: 8,
+            crowd_level: 'medium',
+            battery_pct: 80,
+            recorded_at: new Date(t0).toISOString(),
+          },
+          {
+            trip_id: 'trip_e2e_batch_1',
+            busId: bus56Id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56001',
+            lat: 9.0338,
+            lon: 38.7624,
+            speed_kmh: 26,
+            heading: 180,
+            accuracy_m: 7,
+            crowd_level: 'full',
+            battery_pct: 79,
+            recorded_at: new Date(t0 + 4000).toISOString(),
+          },
+        ],
+      })
+      .expect(200);
+
+    const payload = (
+      batchRes.body as ApiEnvelope<{
+        acceptedCount: number;
+        totalCount: number;
+        latestPosition: { isSimulated: boolean; crowdLevel?: string } | null;
+      }>
+    ).data;
+    expect(payload.totalCount).toBe(2);
+    expect(payload.acceptedCount).toBeGreaterThanOrEqual(1);
+    expect(payload.latestPosition?.isSimulated).toBe(false);
+  });
 });
