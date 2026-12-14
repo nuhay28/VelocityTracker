@@ -38,10 +38,11 @@ import type {
 import { TrackingBroadcaster } from './tracking.broadcaster.js';
 import { TrackingService } from './tracking.service.js';
 
-export const VELOCITY_BLE_SERVICE_UUID = '0000vt01-0000-1000-8000-00805f9b34fb';
-export const VELOCITY_BLE_INFO_UUID = '0000vt02-0000-1000-8000-00805f9b34fb';
-export const VELOCITY_BLE_NONCE_UUID = '0000vt03-0000-1000-8000-00805f9b34fb';
-export const VELOCITY_BLE_SIG_UUID = '0000vt04-0000-1000-8000-00805f9b34fb';
+export const VELOCITY_BLE_SERVICE_UUID = '56540001-5645-4c4f-8000-00805f9b34fb';
+export const VELOCITY_BLE_INFO_UUID = '56540002-5645-4c4f-8000-00805f9b34fb';
+export const VELOCITY_BLE_NONCE_UUID = '56540003-5645-4c4f-8000-00805f9b34fb';
+export const VELOCITY_BLE_SIG_UUID = '56540004-5645-4c4f-8000-00805f9b34fb';
+const MAX_CREW_ACCURACY_METERS = 100;
 
 interface CrewSlotState {
   userId: string | null;
@@ -430,7 +431,7 @@ export class TelemetryService {
     const session = this.getOrCreateSession(bus.id, now);
 
     if (dto.backfill) {
-      if (dto.accuracyMeters !== undefined && dto.accuracyMeters > 60) {
+      if (dto.accuracyMeters !== undefined && dto.accuracyMeters > MAX_CREW_ACCURACY_METERS) {
         return {
           accepted: false,
           reason: 'LOW_ACCURACY',
@@ -544,8 +545,8 @@ export class TelemetryService {
       }
     }
 
-    // Sanity gating 1: Reject low-accuracy fixes (> 60m)
-    if (dto.accuracyMeters !== undefined && dto.accuracyMeters > 60) {
+    // Sanity gating 1: Reject low-accuracy fixes (> 100m; tolerates indoor A-GPS while blocking coarse cell jumps)
+    if (dto.accuracyMeters !== undefined && dto.accuracyMeters > MAX_CREW_ACCURACY_METERS) {
       return {
         accepted: false,
         reason: 'LOW_ACCURACY',

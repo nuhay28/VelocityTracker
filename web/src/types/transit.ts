@@ -291,6 +291,11 @@ export interface BleChallengeResponse {
   nonce: string;
   expectedBeaconId: string;
   serviceUuid: string;
+  characteristics?: {
+    info: string;
+    nonce: string;
+    signature: string;
+  };
   expiresAt: string;
 }
 

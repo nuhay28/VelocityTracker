@@ -142,6 +142,13 @@ export function CrewCockpit({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [hysteresisRemainingSec, setHysteresisRemainingSec] = useState(0);
 
+  const [liveGpsSample, setLiveGpsSample] = useState<{
+    lat: number;
+    lng: number;
+    accuracyM: number;
+    updatedAt: string;
+  } | null>(null);
+
   const simProgressRef = useRef<number>(1200);
   const lastGpsSampleRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
   const liveGpsRef = useRef<{
@@ -242,21 +249,29 @@ export function CrewCockpit({
 
   // Watch real Phone GPS when in phone-gps mode
   useEffect(() => {
-    if (!isBroadcasting || inputMode !== 'phone-gps' || !('geolocation' in navigator)) {
+    if (!isBroadcasting || inputMode !== 'phone-gps') {
+      liveGpsRef.current = null;
+      lastGpsSampleRef.current = null;
+      setLiveGpsSample(null);
+      return;
+    }
+    if (!('geolocation' in navigator)) {
+      setErrorMsg('Browser Geolocation API is not available on this device.');
       return;
     }
 
     const watchId = navigator.geolocation.watchPosition(
       (geo) => {
         const acc = Math.round(geo.coords.accuracy ?? 25);
-        if (acc > 60) {
-          setErrorMsg(`GPS accuracy ${acc}m > 60m gate — waiting for sharper fix.`);
+        if (acc > 100) {
+          setErrorMsg(`GPS accuracy ${acc}m > 100m gate — waiting for sharper fix.`);
           return;
         }
         const lat = geo.coords.latitude;
         const lng = geo.coords.longitude;
         const prev = lastGpsSampleRef.current;
         const now = Date.now();
+        let computedSpeedMps = 0;
 
         if (prev) {
           const dt = Math.max(0.5, (now - prev.ts) / 1000);
@@ -265,22 +280,39 @@ export function CrewCockpit({
             setErrorMsg('Rejected implausible GPS jump (>120 km/h).');
             return;
           }
+          computedSpeedMps = dist / dt;
         }
 
+        const wasEmpty = liveGpsRef.current === null;
         lastGpsSampleRef.current = { lat, lng, ts: now };
         liveGpsRef.current = {
           lat,
           lng,
-          speedMps: geo.coords.speed ?? 4.5,
-          headingDeg: geo.coords.heading ?? 0,
+          speedMps:
+            geo.coords.speed !== null && Number.isFinite(geo.coords.speed)
+              ? geo.coords.speed
+              : Number(computedSpeedMps.toFixed(2)),
+          headingDeg:
+            geo.coords.heading !== null && Number.isFinite(geo.coords.heading)
+              ? geo.coords.heading
+              : 0,
           accuracyM: acc,
         };
+        setLiveGpsSample({
+          lat,
+          lng,
+          accuracyM: acc,
+          updatedAt: new Date(now).toLocaleTimeString(),
+        });
         setErrorMsg(null);
+        if (wasEmpty) {
+          void latestDispatchRef.current();
+        }
       },
       (geoErr) => {
-        setErrorMsg(`GPS unavailable: ${geoErr.message}. Switch to Addis Road Simulator to test.`);
+        setErrorMsg(`GPS unavailable: ${geoErr.message}. Check phone Location permissions or use Road Sim.`);
       },
-      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 },
     );
 
     return () => navigator.geolocation.clearWatch(watchId);
@@ -449,13 +481,17 @@ export function CrewCockpit({
     return () => clearInterval(timer);
   }, [isBroadcasting, adaptiveCadenceMs]);
 
-  // Ticketer Standby Heartbeat Loop (every 10s when armed and not actively broadcasting)
+  // Crew Heartbeat Loop: keeps Ticketer standby armed AND keeps paired BLE lease alive while waiting on GPS/Go Online
   useEffect(() => {
-    if (!standbyArmed || isBroadcasting || !activeBus) return;
+    const waitingForFirstGpsFix = isBroadcasting && inputMode === 'phone-gps' && !liveGpsSample;
+    const needsIdleBleLease = !isBroadcasting && bleConnected;
+    if (!activeBus || (!standbyArmed && !needsIdleBleLease && !waitingForFirstGpsFix)) return;
+    if (isBroadcasting && !waitingForFirstGpsFix) return;
+
     const sendHb = () => {
       const payload = {
         busId: activeBus.id,
-        armed: true,
+        armed: standbyArmed,
         batteryPct,
         signalQuality,
         bleConnected,
@@ -464,14 +500,24 @@ export function CrewCockpit({
         socketClient.emitCrewHeartbeat(payload);
       } else {
         api.sendCrewHeartbeat(payload).catch(() => {
-          /* non-fatal if backend still baseline */
+          /* non-fatal if backend offline */
         });
       }
     };
     sendHb();
-    const timer = setInterval(sendHb, 10_000);
+    const timer = setInterval(sendHb, 8_000);
     return () => clearInterval(timer);
-  }, [standbyArmed, isBroadcasting, activeBus, batteryPct, signalQuality, bleConnected, socketClient]);
+  }, [
+    standbyArmed,
+    isBroadcasting,
+    inputMode,
+    liveGpsSample,
+    activeBus,
+    batteryPct,
+    signalQuality,
+    bleConnected,
+    socketClient,
+  ]);
 
   const handleHandoverToTicketer = async () => {
     if (!activeBus) return;
@@ -732,6 +778,34 @@ export function CrewCockpit({
                     onChange={(e) => setDriveSpeedKmh(Number(e.target.value))}
                     className="w-full accent-[#111318]"
                   />
+                </div>
+              )}
+
+              {inputMode === 'phone-gps' && (
+                <div className="rounded-xl bg-[#F6F7F9] p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#5C6472]">Phone GPS Status</span>
+                    <span
+                      className={`font-mono-tabular font-bold ${
+                        liveGpsSample
+                          ? 'text-emerald-700'
+                          : isBroadcasting
+                            ? 'text-amber-700'
+                            : 'text-[#5C6472]'
+                      }`}
+                    >
+                      {liveGpsSample
+                        ? `Locked (±${liveGpsSample.accuracyM}m)`
+                        : isBroadcasting
+                          ? 'Acquiring fix…'
+                          : 'Tap Go Online to lock GPS'}
+                    </span>
+                  </div>
+                  {liveGpsSample && (
+                    <div className="font-mono-tabular text-[11px] text-[#111318]">
+                      {liveGpsSample.lat.toFixed(5)}, {liveGpsSample.lng.toFixed(5)} · {liveGpsSample.updatedAt}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1005,11 +1079,12 @@ export function CrewCockpit({
       {bleOpen && activeBus && (
         <BlePairingModal
           bus={activeBus}
-          onPaired={(beaconId, rssi) => {
+          onPaired={(beaconId, rssi, meta) => {
             setBleConnected(true);
             setBleBeaconId(beaconId);
             setBleRssi(rssi);
-            setStatusNotice(`Bluetooth beacon ${beaconId} linked (${rssi} dBm)`);
+            const label = meta?.deviceName ? `${meta.deviceName} (${beaconId})` : beaconId;
+            setStatusNotice(`Bluetooth ${label} linked (${rssi} dBm)`);
           }}
           onClose={() => setBleOpen(false)}
         />

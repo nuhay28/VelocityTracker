@@ -74,10 +74,11 @@ describe('TelemetryService (Multi-Source, BLE, Failover & Anti-Teleportation)', 
     busId = bus.id;
   });
 
-  it('rejects low-accuracy (>60m), teleportation spikes (>33.3 m/s), and preserves live position on backfill', () => {
+  it('rejects low-accuracy (>100m), teleportation spikes (>33.3 m/s), accepts indoor 85m A-GPS, and preserves live position on backfill', () => {
     const route = routes.findOne('AB056');
     const path = tracking.getDirectionalPath(route, 'outbound');
     const p1 = pointAt(path, 500);
+    const p2 = pointAt(path, 520);
     const pFar = pointAt(path, 3500);
 
     const driverUser = { sub: driverId, role: Role.Driver };
@@ -86,6 +87,13 @@ describe('TelemetryService (Multi-Source, BLE, Failover & Anti-Teleportation)', 
     const ok = telemetry.ingestCrewPing(driverUser, { busId, lat: p1.lat, lng: p1.lng, accuracyMeters: 10 }, t0);
     expect(ok.accepted).toBe(true);
     expect(ok.activeSource).toBe('DRIVER_PHONE');
+
+    const indoorOk = telemetry.ingestCrewPing(
+      driverUser,
+      { busId, lat: p2.lat, lng: p2.lng, accuracyMeters: 85 },
+      t0 + 1000,
+    );
+    expect(indoorOk.accepted).toBe(true);
 
     const badAcc = telemetry.ingestCrewPing(
       driverUser,
@@ -113,10 +121,15 @@ describe('TelemetryService (Multi-Source, BLE, Failover & Anti-Teleportation)', 
     expect(backfill.mode).toBe('backfill');
   });
 
-  it('completes Web Bluetooth challenge-response pairing and upgrades lease to BLE_VEHICLE_LINK', () => {
+  it('completes Web Bluetooth challenge-response pairing with valid hex UUIDs and upgrades lease to BLE_VEHICLE_LINK', () => {
     const driverUser = { sub: driverId, role: Role.Driver };
     const challenge = telemetry.createBleChallenge(busId, driverUser, 1000);
     expect(challenge.expectedBeaconId).toBe('VT-BLE-5601');
+    const hexUuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    expect(challenge.serviceUuid).toMatch(hexUuidRe);
+    expect(challenge.characteristics.info).toMatch(hexUuidRe);
+    expect(challenge.characteristics.nonce).toMatch(hexUuidRe);
+    expect(challenge.characteristics.signature).toMatch(hexUuidRe);
 
     const sig = createHmac('sha256', 'test-secret').update(challenge.nonce).digest('hex');
     const paired = telemetry.pairBle(

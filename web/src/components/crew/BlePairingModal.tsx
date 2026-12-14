@@ -5,7 +5,11 @@ import type { BleChallengeResponse, Bus } from '../../types/transit';
 
 interface BlePairingModalProps {
   bus: Bus;
-  onPaired: (beaconId: string, rssi: number) => void;
+  onPaired: (
+    beaconId: string,
+    rssi: number,
+    meta?: { deviceName?: string; trust?: string },
+  ) => void;
   onClose: () => void;
 }
 
@@ -13,15 +17,15 @@ interface NavigatorWithBluetooth extends Navigator {
   bluetooth?: {
     requestDevice(options: {
       filters?: Array<{ services?: string[]; namePrefix?: string }>;
-      optionalServices?: string[];
+      optionalServices?: Array<string | number>;
       acceptAllDevices?: boolean;
     }): Promise<{
       id: string;
       name?: string;
       gatt?: {
         connect(): Promise<{
-          getPrimaryService(uuid: string): Promise<{
-            getCharacteristic(uuid: string): Promise<{
+          getPrimaryService(uuid: string | number): Promise<{
+            getCharacteristic(uuid: string | number): Promise<{
               readValue(): Promise<DataView>;
               writeValue(data: BufferSource): Promise<void>;
             }>;
@@ -32,14 +36,24 @@ interface NavigatorWithBluetooth extends Navigator {
   };
 }
 
-const SERVICE_UUID = '0000vt01-0000-1000-8000-00805f9b34fb';
-const CHAR_INFO_UUID = '0000vt02-0000-1000-8000-00805f9b34fb';
-const CHAR_NONCE_UUID = '0000vt03-0000-1000-8000-00805f9b34fb';
-const CHAR_SIG_UUID = '0000vt04-0000-1000-8000-00805f9b34fb';
+const SERVICE_UUID = '56540001-5645-4c4f-8000-00805f9b34fb';
+const CHAR_INFO_UUID = '56540002-5645-4c4f-8000-00805f9b34fb';
+const CHAR_NONCE_UUID = '56540003-5645-4c4f-8000-00805f9b34fb';
+const CHAR_SIG_UUID = '56540004-5645-4c4f-8000-00805f9b34fb';
+const HEX_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function resolveBleUuid(candidate: string | undefined, fallback: string): string {
+  return candidate && HEX_UUID_RE.test(candidate.trim()) ? candidate.trim().toLowerCase() : fallback;
+}
+
+function decodeDataView(dv: DataView): string {
+  return new TextDecoder().decode(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength));
+}
 
 export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps) {
   const [step, setStep] = useState<'idle' | 'challenge' | 'gatt' | 'verifying' | 'done'>('idle');
   const [challenge, setChallenge] = useState<BleChallengeResponse | null>(null);
+  const [pairedSummary, setPairedSummary] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [simRssi, setSimRssi] = useState(-62);
 
@@ -48,7 +62,7 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
     'bluetooth' in navigator &&
     Boolean((navigator as NavigatorWithBluetooth).bluetooth);
 
-  const handleRealWebBluetooth = async () => {
+  const handleRealWebBluetooth = async (scanMode: 'beacon' | 'any' = 'any') => {
     setError(null);
     setStep('challenge');
     try {
@@ -61,43 +75,93 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
         throw new Error('Web Bluetooth is not supported in this browser.');
       }
 
-      const device = await nav.bluetooth.requestDevice({
-        filters: [{ services: [ch.serviceUuid || SERVICE_UUID] }],
-        optionalServices: [SERVICE_UUID],
-      });
+      const targetServiceUuid = resolveBleUuid(ch.serviceUuid, SERVICE_UUID);
+      const infoCharUuid = resolveBleUuid(ch.characteristics?.info, CHAR_INFO_UUID);
+      const nonceCharUuid = resolveBleUuid(ch.characteristics?.nonce, CHAR_NONCE_UUID);
+      const sigCharUuid = resolveBleUuid(ch.characteristics?.signature, CHAR_SIG_UUID);
 
-      const server = await device.gatt?.connect();
-      if (!server) throw new Error('Failed to connect to vehicle GATT beacon.');
+      const device = await nav.bluetooth.requestDevice(
+        scanMode === 'beacon'
+          ? {
+              filters: [{ services: [targetServiceUuid] }],
+              optionalServices: [targetServiceUuid],
+            }
+          : {
+              acceptAllDevices: true,
+              optionalServices: [
+                targetServiceUuid,
+                'generic_access',
+                'device_information',
+                'battery_service',
+              ],
+            },
+      );
 
-      const service = await server.getPrimaryService(ch.serviceUuid || SERVICE_UUID);
-      const infoChar = await service.getCharacteristic(CHAR_INFO_UUID);
-      const infoBuf = await infoChar.readValue();
-      const infoText = new TextDecoder().decode(infoBuf.buffer);
-      const infoJson = JSON.parse(infoText) as { beaconId?: string };
-
-      const nonceChar = await service.getCharacteristic(CHAR_NONCE_UUID);
-      await nonceChar.writeValue(new TextEncoder().encode(ch.nonce));
-
-      let signature: string | undefined;
+      let server: Awaited<ReturnType<NonNullable<typeof device.gatt>['connect']>>;
       try {
-        const sigChar = await service.getCharacteristic(CHAR_SIG_UUID);
-        const sigBuf = await sigChar.readValue();
-        signature = new TextDecoder().decode(sigBuf.buffer);
+        const gatt = device.gatt;
+        if (!gatt) throw new Error('No GATT interface exposed by selected Bluetooth device.');
+        server = await gatt.connect();
       } catch {
+        throw new Error(
+          `Connected selection "${device.name || device.id}" did not accept a BLE GATT link. Use a BLE peripheral, OBD dongle, smartwatch, or second phone advertising BLE GATT.`,
+        );
+      }
+
+      let beaconId = ch.expectedBeaconId || bus.bleBeaconId || device.name || device.id;
+      let signature: string | undefined;
+      let deviceLabel = device.name?.trim() || device.id;
+
+      try {
+        const service = await server.getPrimaryService(targetServiceUuid);
+        const infoChar = await service.getCharacteristic(infoCharUuid);
+        const infoBuf = await infoChar.readValue();
+        const infoJson = JSON.parse(decodeDataView(infoBuf)) as { beaconId?: string };
+        if (infoJson.beaconId) {
+          beaconId = infoJson.beaconId;
+        }
+
+        const nonceChar = await service.getCharacteristic(nonceCharUuid);
+        await nonceChar.writeValue(new TextEncoder().encode(ch.nonce));
+
+        try {
+          const sigChar = await service.getCharacteristic(sigCharUuid);
+          const sigBuf = await sigChar.readValue();
+          signature = decodeDataView(sigBuf).trim() || undefined;
+        } catch {
+          signature = undefined;
+        }
+      } catch {
+        // Selected real physical BLE device does not advertise VelocityTrack custom GATT firmware;
+        // verify active physical GATT connection cleanly via generic_access (optional) & register passive_rssi link.
+        try {
+          const gaService = await server.getPrimaryService('generic_access');
+          const nameChar = await gaService.getCharacteristic(0x2a00);
+          const nameVal = decodeDataView(await nameChar.readValue()).trim();
+          if (nameVal) deviceLabel = nameVal;
+        } catch {
+          /* generic_access optional */
+        }
         signature = undefined;
       }
 
       setStep('verifying');
-      const beaconId = infoJson.beaconId || ch.expectedBeaconId || device.id;
-      await api.pairBleBeacon({
+      const rssi = -58;
+      const result = await api.pairBleBeacon({
         busId: bus.id,
         challengeId: ch.challengeId,
         beaconId,
-        rssi: -60,
+        rssi,
         signature,
       });
+      const resolvedTrust = result.bleTrust ?? (signature ? 'cryptographic' : 'passive_rssi');
+      setPairedSummary(
+        signature
+          ? `${deviceLabel} · Cryptographic GATT Proof`
+          : `${deviceLabel} · Physical BLE GATT Link (${resolvedTrust})`,
+      );
       setStep('done');
-      onPaired(beaconId, -60);
+      onPaired(beaconId, rssi, { deviceName: deviceLabel, trust: resolvedTrust });
     } catch (err) {
       setStep('idle');
       setError(
@@ -174,7 +238,9 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
             </div>
             <div className="flex items-center justify-between">
               <span className="text-[#5C6472]">GATT Service UUID</span>
-              <span className="font-mono-tabular text-[11px] text-[#5C6472]">0000vt01…34fb</span>
+              <span className="font-mono-tabular text-[11px] text-[#5C6472]">
+                {`${SERVICE_UUID.slice(0, 8)}…${SERVICE_UUID.slice(-4)}`}
+              </span>
             </div>
             {challenge && (
               <div className="flex items-center justify-between">
@@ -192,6 +258,7 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
               <div className="text-sm font-bold text-emerald-900">Vehicle Beacon Paired!</div>
               <p className="text-xs text-emerald-800">
                 Telemetry priority elevated to <span className="font-mono-tabular">BLE_VEHICLE_LINK</span>.
+                {pairedSummary ? ` (${pairedSummary})` : ''}
               </p>
               <button
                 type="button"
@@ -203,26 +270,42 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
             </div>
           ) : (
             <>
-              <button
-                type="button"
-                disabled={!webBluetoothAvailable || step !== 'idle'}
-                onClick={() => void handleRealWebBluetooth()}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#111318] hover:bg-[#2B313B] disabled:opacity-50 px-4 py-3 text-xs font-bold text-white transition-colors"
-              >
-                {step === 'gatt' ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Connecting GATT Beacon…
-                  </>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={!webBluetoothAvailable || step !== 'idle'}
+                  onClick={() => void handleRealWebBluetooth('any')}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#111318] hover:bg-[#2B313B] disabled:opacity-50 px-4 py-3 text-xs font-bold text-white transition-colors"
+                >
+                  {step === 'gatt' ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Connecting GATT Device…
+                    </>
+                  ) : (
+                    <>
+                      <BluetoothConnected className="h-4 w-4 text-[#22D3EE]" />
+                      {webBluetoothAvailable
+                        ? 'Scan Nearby Bluetooth LE Devices'
+                        : 'Web Bluetooth Unavailable on This Browser'}
+                    </>
+                  )}
+                </button>
+                {webBluetoothAvailable ? (
+                  <button
+                    type="button"
+                    disabled={step !== 'idle'}
+                    onClick={() => void handleRealWebBluetooth('beacon')}
+                    className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] hover:bg-[#ECEFF4] disabled:opacity-50 px-3 py-2 text-[11px] font-semibold text-[#111318] transition-colors"
+                  >
+                    Filter Dedicated Bus Beacon ({SERVICE_UUID.slice(0, 8)}…)
+                  </button>
                 ) : (
-                  <>
-                    <BluetoothConnected className="h-4 w-4 text-[#22D3EE]" />
-                    {webBluetoothAvailable
-                      ? 'Scan Physical Bus Beacon (Web Bluetooth)'
-                      : 'Web Bluetooth Unavailable on This Browser'}
-                  </>
+                  <p className="text-[11px] text-[#5C6472]">
+                    Web Bluetooth requires Chrome/Edge over HTTPS on Android, macOS, Windows, or Linux (iOS Safari does not expose `navigator.bluetooth`).
+                  </p>
                 )}
-              </button>
+              </div>
 
               <div className="rounded-xl border border-[#E5E7EB] p-3.5 space-y-3">
                 <div className="flex items-center justify-between">

@@ -429,7 +429,7 @@ export function DriverBroadcaster({
     const watchId = navigator.geolocation.watchPosition(
       (geo) => {
         const acc = geo.coords.accuracy ?? 25;
-        if (acc > 65) {
+        if (acc > 100) {
           setGpsAccuracyM(Math.round(acc));
           setDroppedLowAccuracy((c) => c + 1);
           return;

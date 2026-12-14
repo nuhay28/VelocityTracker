@@ -407,8 +407,26 @@ export const api = {
     beaconId: string;
     rssi: number;
     signature?: string;
-  }): Promise<{ ok: boolean; bleLinked: boolean; source?: string }> {
-    return request<{ ok: boolean; bleLinked: boolean; source?: string }>('/tracking/ble/pair', {
+  }): Promise<{
+    paired?: boolean;
+    bleTrust?: 'cryptographic' | 'passive_rssi';
+    busId?: string;
+    beaconId?: string;
+    activeSource?: string;
+    ok?: boolean;
+    bleLinked?: boolean;
+    source?: string;
+  }> {
+    return request<{
+      paired?: boolean;
+      bleTrust?: 'cryptographic' | 'passive_rssi';
+      busId?: string;
+      beaconId?: string;
+      activeSource?: string;
+      ok?: boolean;
+      bleLinked?: boolean;
+      source?: string;
+    }>('/tracking/ble/pair', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
