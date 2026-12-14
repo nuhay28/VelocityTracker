@@ -35,6 +35,8 @@ describe('VelocityTrack API (e2e)', () => {
     process.env.SIMULATOR_ENABLED = 'true';
     process.env.SIMULATOR_SPEEDUP = '1';
     process.env.WATCHDOG_ENABLED = 'false';
+    process.env.GEMINI_API_KEY = '';
+    process.env.ANTHROPIC_API_KEY = '';
 
     const { AppModule } = await import('../src/app.module.js');
 

@@ -19,7 +19,7 @@ interface AssistantDrawerProps {
 const QUICK_PROMPTS = [
   'When is the next bus to my stop?',
   'How far away is the closest bus on route 56?',
-  'Is any bus approaching Meskel Square right now?',
+  'How do I get from Meskel Square to Megenagna?',
 ];
 
 export function AssistantDrawer({
@@ -225,11 +225,11 @@ export function AssistantDrawer({
                   Live Response
                 </span>
                 <span className="rounded-md border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#5C6472]">
-                  {response.source === 'ai' ? 'AI Verified' : 'Live Timetable Fallback'}
+                  {response.source === 'ai' ? 'Gemini AI · Grounded' : 'Live Timetable Fallback'}
                 </span>
               </div>
 
-              <p className="text-sm font-medium leading-relaxed text-[#111318]">
+              <p className="text-sm font-medium leading-relaxed text-[#111318] whitespace-pre-line">
                 {response.answer}
               </p>
 
