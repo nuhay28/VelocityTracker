@@ -40,10 +40,8 @@ lerna-debug.log*
 
 # dotenv environment variable files
 .env
-.env.development.local
-.env.test.local
-.env.production.local
-.env.local
+.env.*
+!.env.example
 
 # temp directory
 .temp
@@ -66,11 +64,17 @@ web/dist/
 gemini-code-*.json
 gemini-code-*.ts
 
-uploads/
+# Local audit & bundle artifacts
+ARCHITECT_REVIEW_PACKET.md
+GO_LIVE_READINESS_PACKET.md
+bundle_for_ai.txt
+
+# Local uploads (leading slash keeps src/uploads/ unignored)
+/uploads/
 
 # Python ML runtime & raw downloaded archives
 .venv/
 __pycache__/
 *.pyc
-data/raw/
-data/runtime/
+/data/raw/
+/data/runtime/
