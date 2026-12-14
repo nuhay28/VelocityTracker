@@ -78,3 +78,7 @@ __pycache__/
 *.pyc
 /data/raw/
 /data/runtime/
+
+# Vercel CLI local link metadata
+.vercel
+web/.vercel

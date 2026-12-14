@@ -1,0 +1,33 @@
+services:
+  - type: web
+    name: velocitytrack-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: node dist/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: CORS_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DEVICE_INGEST_SECRET
+        generateValue: true
+      - key: UPLOAD_SIGNING_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        value: admin@velocitytrack.et
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SIMULATOR_ENABLED
+        value: 'true'
+      - key: SIMULATOR_SPEEDUP
+        value: '10'
+      - key: ALLOW_SELF_REGISTER_CREW
+        value: 'false'
+      - key: ALLOW_INSECURE_HARDWARE_DEV
+        value: 'false'

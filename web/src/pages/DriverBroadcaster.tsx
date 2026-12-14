@@ -17,6 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { getStoredToken } from '../lib/api';
+import { apiUrl } from '../lib/env';
 import { getRouteShape } from '../lib/geo';
 import {
   type DetourStateUpdate,
@@ -221,7 +222,7 @@ export function DriverBroadcaster({
               recorded_at: p.recorded_at,
             };
           });
-          const res = await fetch('/api/telemetry/batch', {
+          const res = await fetch(apiUrl('/api/telemetry/batch'), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',

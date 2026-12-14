@@ -46,6 +46,8 @@ function resolveWebDistDir(): string | null {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const expressApp = app.getHttpAdapter().getInstance() as express.Express;
+  expressApp.set('trust proxy', 1);
 
   app.use(
     helmet({
@@ -129,8 +131,8 @@ async function bootstrap() {
     });
   }
 
-  const port = process.env.PORT ?? 3000;
-  await app.listen(port);
+  const port = Number(process.env.PORT ?? 3000);
+  await app.listen(port, '0.0.0.0');
   new Logger('Bootstrap').log(`Running on http://localhost:${port}  |  Docs: /docs`);
 }
 

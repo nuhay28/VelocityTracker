@@ -9,6 +9,7 @@ import type {
   StopApproachEvent,
   TelemetrySourceChangedEvent,
 } from '../types/transit';
+import { API_BASE_URL } from './env';
 import { normalizeBusPosition } from './geo';
 
 export interface CrewPromoteEvent {
@@ -58,7 +59,16 @@ export class VelocitySocketClient {
     this.disconnect();
     this.currentToken = token;
 
-    const socket = io('/', {
+    if (
+      import.meta.env.PROD &&
+      !API_BASE_URL &&
+      typeof window !== 'undefined' &&
+      window.location.hostname.endsWith('.vercel.app')
+    ) {
+      return;
+    }
+
+    const socket = io(API_BASE_URL || '/', {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
       auth: token ? { token } : undefined,

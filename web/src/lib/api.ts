@@ -29,6 +29,7 @@ import type {
   SignalQuality,
   TripItinerary,
 } from '../types/transit';
+import { apiUrl } from './env';
 import { normalizeBusPosition, normalizeNearestResponse } from './geo';
 
 const TOKEN_KEY = 'velocitytrack_jwt';
@@ -51,11 +52,23 @@ export function getStoredToken(): string | null {
   }
 }
 
+function resolveMediaUrl(url: string | null | undefined): string | null {
+  return url ? apiUrl(url) : null;
+}
+
+function normalizeUserMedia(user: PublicUser): PublicUser {
+  return { ...user, avatarUrl: resolveMediaUrl(user.avatarUrl) };
+}
+
+function normalizeReportMedia(report: ReportItem): ReportItem {
+  return { ...report, photoUrl: resolveMediaUrl(report.photoUrl) };
+}
+
 export function getStoredUser(): PublicUser | null {
   try {
     const raw = localStorage.getItem(USER_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as PublicUser;
+    return normalizeUserMedia(JSON.parse(raw) as PublicUser);
   } catch {
     return null;
   }
@@ -63,11 +76,11 @@ export function getStoredUser(): PublicUser | null {
 
 export function saveAuthSession(session: AuthSession): void {
   localStorage.setItem(TOKEN_KEY, session.accessToken);
-  localStorage.setItem(USER_KEY, JSON.stringify(session.user));
+  localStorage.setItem(USER_KEY, JSON.stringify(normalizeUserMedia(session.user)));
 }
 
 export function saveStoredUser(user: PublicUser): void {
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+  localStorage.setItem(USER_KEY, JSON.stringify(normalizeUserMedia(user)));
 }
 
 export function clearAuthSession(): void {
@@ -86,7 +99,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const res = await fetch(apiUrl(path), { ...init, headers });
   const text = await res.text();
   let parsed: ApiEnvelope<T> | Record<string, unknown> | null = null;
   try {
@@ -111,10 +124,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   async login(email: string, password: string): Promise<AuthSession> {
-    const session = await request<AuthSession>('/auth/login', {
+    const raw = await request<AuthSession>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
+    const session: AuthSession = { ...raw, user: normalizeUserMedia(raw.user) };
     saveAuthSession(session);
     return session;
   },
@@ -131,8 +145,9 @@ export const api = {
     });
 
     if ('accessToken' in res && 'user' in res) {
-      saveAuthSession(res);
-      return res;
+      const session: AuthSession = { ...res, user: normalizeUserMedia(res.user) };
+      saveAuthSession(session);
+      return session;
     }
 
     // Backward compatibility with baseline register endpoint returning PublicUser only
@@ -140,7 +155,7 @@ export const api = {
   },
 
   async getMe(): Promise<PublicUser> {
-    const user = await request<PublicUser>('/users/me');
+    const user = normalizeUserMedia(await request<PublicUser>('/users/me'));
     saveStoredUser(user);
     return user;
   },
@@ -148,16 +163,19 @@ export const api = {
   async uploadAvatar(file: File): Promise<PublicUser> {
     const fd = new FormData();
     fd.append('file', file);
-    const user = await request<PublicUser>('/users/me/avatar', {
-      method: 'POST',
-      body: fd,
-    });
+    const user = normalizeUserMedia(
+      await request<PublicUser>('/users/me/avatar', {
+        method: 'POST',
+        body: fd,
+      }),
+    );
     saveStoredUser(user);
     return user;
   },
 
-  listUsers(): Promise<PublicUser[]> {
-    return request<PublicUser[]>('/users');
+  async listUsers(): Promise<PublicUser[]> {
+    const rows = await request<PublicUser[]>('/users');
+    return rows.map(normalizeUserMedia);
   },
 
   async fetchAddisDataset(): Promise<AddisDataset | null> {
@@ -404,7 +422,7 @@ export const api = {
     });
   },
 
-  submitReport(payload: {
+  async submitReport(payload: {
     busId: string;
     type: ReportType;
     description: string;
@@ -417,25 +435,31 @@ export const api = {
     if (payload.file) {
       fd.append('file', payload.file);
     }
-    return request<ReportItem>('/reports', {
-      method: 'POST',
-      body: fd,
-    });
+    return normalizeReportMedia(
+      await request<ReportItem>('/reports', {
+        method: 'POST',
+        body: fd,
+      }),
+    );
   },
 
-  listMyReports(): Promise<ReportItem[]> {
-    return request<ReportItem[]>('/reports/mine');
+  async listMyReports(): Promise<ReportItem[]> {
+    const rows = await request<ReportItem[]>('/reports/mine');
+    return rows.map(normalizeReportMedia);
   },
 
-  listAllReports(): Promise<ReportItem[]> {
-    return request<ReportItem[]>('/reports');
+  async listAllReports(): Promise<ReportItem[]> {
+    const rows = await request<ReportItem[]>('/reports');
+    return rows.map(normalizeReportMedia);
   },
 
-  updateReportStatus(id: string, status: ReportStatus): Promise<ReportItem> {
-    return request<ReportItem>(`/reports/${id}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
+  async updateReportStatus(id: string, status: ReportStatus): Promise<ReportItem> {
+    return normalizeReportMedia(
+      await request<ReportItem>(`/reports/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      }),
+    );
   },
 
   async getGraphStats(): Promise<GraphStatsResponse> {
