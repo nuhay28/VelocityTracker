@@ -64,38 +64,41 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
 
   const handleRealWebBluetooth = async (scanMode: 'beacon' | 'any' = 'any') => {
     setError(null);
-    setStep('challenge');
+    const nav = navigator as NavigatorWithBluetooth;
+    if (!nav.bluetooth) {
+      setError('Web Bluetooth is not supported in this browser.');
+      return;
+    }
+
+    setStep('gatt');
     try {
-      const ch = await api.requestBleChallenge(bus.id);
-      setChallenge(ch);
-      setStep('gatt');
-
-      const nav = navigator as NavigatorWithBluetooth;
-      if (!nav.bluetooth) {
-        throw new Error('Web Bluetooth is not supported in this browser.');
-      }
-
-      const targetServiceUuid = resolveBleUuid(ch.serviceUuid, SERVICE_UUID);
-      const infoCharUuid = resolveBleUuid(ch.characteristics?.info, CHAR_INFO_UUID);
-      const nonceCharUuid = resolveBleUuid(ch.characteristics?.nonce, CHAR_NONCE_UUID);
-      const sigCharUuid = resolveBleUuid(ch.characteristics?.signature, CHAR_SIG_UUID);
-
+      // Request device synchronously inside click activation before async API calls
       const device = await nav.bluetooth.requestDevice(
         scanMode === 'beacon'
           ? {
-              filters: [{ services: [targetServiceUuid] }],
-              optionalServices: [targetServiceUuid],
+              filters: [{ services: [SERVICE_UUID] }],
+              optionalServices: [SERVICE_UUID],
             }
           : {
               acceptAllDevices: true,
               optionalServices: [
-                targetServiceUuid,
+                SERVICE_UUID,
                 'generic_access',
                 'device_information',
                 'battery_service',
               ],
             },
       );
+
+      setStep('challenge');
+      const ch = await api.requestBleChallenge(bus.id);
+      setChallenge(ch);
+      setStep('gatt');
+
+      const targetServiceUuid = resolveBleUuid(ch.serviceUuid, SERVICE_UUID);
+      const infoCharUuid = resolveBleUuid(ch.characteristics?.info, CHAR_INFO_UUID);
+      const nonceCharUuid = resolveBleUuid(ch.characteristics?.nonce, CHAR_NONCE_UUID);
+      const sigCharUuid = resolveBleUuid(ch.characteristics?.signature, CHAR_SIG_UUID);
 
       let server: Awaited<ReturnType<NonNullable<typeof device.gatt>['connect']>>;
       try {
@@ -164,13 +167,21 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
       onPaired(beaconId, rssi, { deviceName: deviceLabel, trust: resolvedTrust });
     } catch (err) {
       setStep('idle');
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : 'Bluetooth pairing cancelled or failed.',
-      );
+      if (err instanceof ApiError) {
+        setError(err.message);
+        return;
+      }
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isCancel =
+        (err instanceof Error && err.name === 'NotFoundError') ||
+        /cancel|chooser/i.test(rawMsg);
+      if (isCancel) {
+        setError(
+          'No BLE device selected. Web Bluetooth only shows active Bluetooth Low Energy (BLE) advertisers (not Classic Bluetooth audio/laptops) and requires Location + Nearby Devices permission on Android. Use "Pair Simulated Onboard Beacon" below if testing without BLE beacon hardware.',
+        );
+        return;
+      }
+      setError(rawMsg || 'Bluetooth pairing failed.');
     }
   };
 
