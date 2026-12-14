@@ -67,3 +67,9 @@ gemini-code-*.json
 gemini-code-*.ts
 
 uploads/
+
+# Python ML runtime & raw downloaded archives
+.venv/
+__pycache__/
+*.pyc
+data/raw/
