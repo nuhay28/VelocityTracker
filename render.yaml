@@ -3,7 +3,7 @@ services:
     name: velocitytrack-api
     runtime: node
     plan: free
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci --include=dev && npm run build
     startCommand: node dist/main.js
     healthCheckPath: /health
     envVars:
@@ -12,7 +12,7 @@ services:
       - key: PORT
         value: 10000
       - key: CORS_ORIGIN
-        sync: false
+        value: https://velocity-tracker-one.vercel.app
       - key: JWT_SECRET
         generateValue: true
       - key: DEVICE_INGEST_SECRET
@@ -22,11 +22,15 @@ services:
       - key: ADMIN_EMAIL
         value: admin@velocitytrack.et
       - key: ADMIN_PASSWORD
-        sync: false
+        generateValue: true
       - key: SIMULATOR_ENABLED
         value: 'true'
       - key: SIMULATOR_SPEEDUP
         value: '10'
+      - key: SEED_DEMO_CREW
+        value: 'true'
+      - key: DEMO_USER_PASSWORD
+        generateValue: true
       - key: ALLOW_SELF_REGISTER_CREW
         value: 'false'
       - key: ALLOW_INSECURE_HARDWARE_DEV
