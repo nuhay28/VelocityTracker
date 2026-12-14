@@ -6,6 +6,9 @@ const backendUrl = process.env.VITE_API_ORIGIN ?? 'http://localhost:3000';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  worker: {
+    format: 'es',
+  },
   build: {
     rollupOptions: {
       output: {

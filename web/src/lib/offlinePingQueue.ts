@@ -185,7 +185,8 @@ export class OfflinePingQueue {
 
     if (this.isOnline() && pendingCount === 0 && !this.isFlushing) {
       try {
-        await this.sendBatch([ping]);
+        const { id: _ignored, ...cleanPing } = ping;
+        await this.sendBatch([cleanPing]);
         this.onQueueCountChange?.(0);
         return { sent: true, queuedCount: 0 };
       } catch {
@@ -223,8 +224,10 @@ export class OfflinePingQueue {
         if (batch.length === 0) break;
 
         try {
-          await this.sendBatch(batch);
-          await this.backend.deleteIds(batch.map((item) => item.id));
+          const ids = batch.map((item) => item.id);
+          const wirePings: QueuedDriverPing[] = batch.map(({ id: _ignored, ...rest }) => rest);
+          await this.sendBatch(wirePings);
+          await this.backend.deleteIds(ids);
           flushedCount += batch.length;
         } catch {
           break;

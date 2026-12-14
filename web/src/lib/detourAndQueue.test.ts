@@ -88,7 +88,10 @@ test('3. OfflinePingQueue buffers durably during outage and flushes chronologica
     sendBatch: async (batch) => {
       if (!online) throw new Error('Offline');
       deliveredBatches.push(batch.length);
-      for (const p of batch) deliveredTimestamps.push(p.recorded_at);
+      for (const p of batch) {
+        assert.equal('id' in p, false);
+        deliveredTimestamps.push(p.recorded_at);
+      }
     },
   });
 

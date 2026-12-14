@@ -588,5 +588,138 @@ describe('VelocityTrack API (e2e)', () => {
     expect(payload.totalCount).toBe(2);
     expect(payload.acceptedCount).toBeGreaterThanOrEqual(1);
     expect(payload.latestPosition?.isSimulated).toBe(false);
+
+    // Unassigned driver cannot omit busId and silently hijack fleet[0]
+    await request(app.getHttpServer())
+      .post('/auth/register')
+      .send({
+        name: 'Unassigned Batch Driver',
+        email: 'unassigned-batch@velocitytrack.et',
+        password: 'Password123!',
+        role: 'driver',
+      })
+      .expect(201);
+    const unassignedLogin = await request(app.getHttpServer())
+      .post('/auth/login')
+      .send({ email: 'unassigned-batch@velocitytrack.et', password: 'Password123!' })
+      .expect(200);
+    const unassignedToken = (unassignedLogin.body as ApiEnvelope<{ accessToken: string }>).data
+      .accessToken;
+
+    await request(app.getHttpServer())
+      .post('/api/telemetry/batch')
+      .set('Authorization', `Bearer ${unassignedToken}`)
+      .send({
+        pings: [
+          {
+            bus_number: 'AB056',
+            lat: 9.0345,
+            lon: 38.7625,
+            recorded_at: new Date().toISOString(),
+          },
+        ],
+      })
+      .expect(403);
+
+    // 4-point chronological backfill batch on AA-56002 feeds ML geofence observations (mlObsDelta > 0)
+    const busList56 = await request(app.getHttpServer()).get('/buses?routeCode=56').expect(200);
+    const bus56002 = (
+      busList56.body as ApiEnvelope<Array<{ id: string; plateNumber: string }>>
+    ).data.find((b) => b.plateNumber === 'AA-56002');
+    expect(bus56002).toBeDefined();
+
+    const route56Res = await request(app.getHttpServer()).get('/routes/AB056').expect(200);
+    const route56Stops = (
+      route56Res.body as ApiEnvelope<{
+        stops: Array<{ lat: number; lng: number }>;
+      }>
+    ).data.stops;
+    const stop0 = route56Stops[0];
+    const stop1 = route56Stops[1];
+    const stop2 = route56Stops[2];
+    const mid01 = { lat: (stop0.lat + stop1.lat) / 2, lng: (stop0.lng + stop1.lng) / 2 };
+
+    const beforeMl = (
+      (await request(app.getHttpServer()).get('/ml/status').expect(200))
+        .body as ApiEnvelope<{ observationCount: number }>
+    ).data.observationCount;
+
+    const bt = Date.now() - 180_000;
+    const backfillRes = await request(app.getHttpServer())
+      .post('/api/telemetry/batch')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .send({
+        pings: [
+          {
+            trip_id: 'trip_e2e_backfill_ml',
+            busId: bus56002?.id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56002',
+            lat: stop0.lat,
+            lon: stop0.lng,
+            speed_kmh: 4,
+            heading: 180,
+            accuracy_m: 8,
+            crowd_level: 'medium',
+            recorded_at: new Date(bt).toISOString(),
+          },
+          {
+            trip_id: 'trip_e2e_backfill_ml',
+            busId: bus56002?.id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56002',
+            lat: mid01.lat,
+            lon: mid01.lng,
+            speed_kmh: 28,
+            heading: 180,
+            accuracy_m: 8,
+            crowd_level: 'medium',
+            recorded_at: new Date(bt + 25_000).toISOString(),
+          },
+          {
+            trip_id: 'trip_e2e_backfill_ml',
+            busId: bus56002?.id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56002',
+            lat: stop1.lat,
+            lon: stop1.lng,
+            speed_kmh: 18,
+            heading: 180,
+            accuracy_m: 8,
+            crowd_level: 'medium',
+            recorded_at: new Date(bt + 95_000).toISOString(),
+          },
+          {
+            trip_id: 'trip_e2e_backfill_ml',
+            busId: bus56002?.id,
+            bus_number: 'AB056',
+            plate_number: 'AA-56002',
+            lat: stop2.lat,
+            lon: stop2.lng,
+            speed_kmh: 15,
+            heading: 180,
+            accuracy_m: 8,
+            crowd_level: 'full',
+            recorded_at: new Date(bt + 170_000).toISOString(),
+          },
+        ],
+      })
+      .expect(200);
+
+    const backfillPayload = (
+      backfillRes.body as ApiEnvelope<{
+        acceptedCount: number;
+        totalCount: number;
+        latestPosition: { lat: number; lng: number } | null;
+      }>
+    ).data;
+    expect(backfillPayload.acceptedCount).toBe(4);
+    expect(backfillPayload.latestPosition).not.toBeNull();
+
+    const afterMl = (
+      (await request(app.getHttpServer()).get('/ml/status').expect(200))
+        .body as ApiEnvelope<{ observationCount: number }>
+    ).data.observationCount;
+    expect(afterMl).toBeGreaterThan(beforeMl);
   });
 });

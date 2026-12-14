@@ -424,6 +424,41 @@ export class TelemetryService {
     const session = this.getOrCreateSession(bus.id, now);
 
     if (dto.backfill) {
+      if (dto.accuracyMeters !== undefined && dto.accuracyMeters > 60) {
+        return {
+          accepted: false,
+          reason: 'LOW_ACCURACY',
+          mode: 'backfill',
+          activeSource: session.activeSource,
+          connectionHealth: session.connectionHealth,
+          position: this.tracking.get(bus.id) ?? null,
+        };
+      }
+      const route = this.routes.findOne(bus.routeId);
+      const path = this.tracking.getDirectionalPath(route, bus.direction);
+      const currPt: PathPoint = { lat: dto.lat, lng: dto.lng };
+      const snap = snapToPath(path, currPt, { headingDeg: dto.headingDeg ?? null });
+      const slot = slotRole === 'driver' ? session.driverSlot : session.ticketerSlot;
+      if (now >= slot.lastRawAt) {
+        slot.lastRawPoint = currPt;
+        slot.lastRawAt = now;
+      }
+
+      const mappedCrowd = dto.crowdLevel === 'full' ? 'high' : dto.crowdLevel;
+      this.mlEta?.recordTelemetryUpdate({
+        busId: bus.id,
+        routeCode: route.code,
+        operator: route.operator,
+        direction: bus.direction,
+        lat: snap.snappedPoint.lat,
+        lng: snap.snappedPoint.lng,
+        speedMps: dto.speedMps ?? Math.max(2.0, session.motion.smoothedSpeedMps),
+        progressM: snap.progressM,
+        timestampMs: now,
+        crowdLevel: mappedCrowd,
+        pathStops: path.stops,
+      });
+
       return {
         accepted: true,
         mode: 'backfill',

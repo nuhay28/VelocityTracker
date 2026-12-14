@@ -11,6 +11,7 @@ import {
   createDirectionalPuckElement,
   emptyFeatureCollection,
   ensureGeoJsonSource,
+  ensureMapLibreWorker,
   lineFeatureCollection,
   type MapStyleKey,
   perturbCoordinateMeters,
@@ -141,6 +142,7 @@ export function YangoBusMap({
   // Initialize MapLibre once
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
+    ensureMapLibreWorker();
 
     const map = new maplibregl.Map({
       container: mapContainerRef.current,

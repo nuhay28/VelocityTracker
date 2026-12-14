@@ -1,5 +1,16 @@
+import { setWorkerUrl } from 'maplibre-gl';
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type * as maplibregl from 'maplibre-gl';
 import type { LngLat } from '../../lib/yangoRoadTracker';
+
+let workerConfigured = false;
+
+/** Registers the bundled MapLibre ES worker URL once before instantiating any map. */
+export function ensureMapLibreWorker(): void {
+  if (workerConfigured) return;
+  setWorkerUrl(maplibreWorkerUrl);
+  workerConfigured = true;
+}
 
 export type MapStyleKey = 'liberty' | 'bright' | 'dark' | 'satellite';
 

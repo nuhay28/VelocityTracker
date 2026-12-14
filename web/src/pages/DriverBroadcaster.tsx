@@ -81,6 +81,7 @@ export function DriverBroadcaster({
     if (user) {
       const direct = buses.find((b) => b.driverId === user.id || b.ticketerId === user.id);
       if (direct) return direct;
+      if (user.role === 'driver' || user.role === 'ticketer') return null;
     }
     return buses[0] ?? null;
   }, [buses, user]);
@@ -94,6 +95,7 @@ export function DriverBroadcaster({
   }, [assignedBus, routes]);
 
   const [plateNumber, setPlateNumber] = useState(assignedBus?.plateNumber ?? 'AA-56001');
+  const [plateManuallyEdited, setPlateManuallyEdited] = useState(false);
   const [operator, setOperator] = useState<BusOperator>(initialRoute?.operator ?? 'Anbessa');
   const [selectedRouteCode, setSelectedRouteCode] = useState(initialRoute?.code ?? 'AB056');
   const [crowdLevel, setCrowdLevel] = useState<'low' | 'medium' | 'full'>('medium');
@@ -133,10 +135,14 @@ export function DriverBroadcaster({
 
   // Sync defaults cleanly when buses/routes load async
   useEffect(() => {
-    if (assignedBus && !plateNumber) {
+    if (assignedBus && !plateManuallyEdited) {
       setPlateNumber(assignedBus.plateNumber);
+      if (initialRoute) {
+        setOperator(initialRoute.operator);
+        setSelectedRouteCode(initialRoute.code);
+      }
     }
-  }, [assignedBus, plateNumber]);
+  }, [assignedBus, initialRoute, plateManuallyEdited]);
 
   useEffect(() => {
     if (operatorRoutes.length > 0 && !operatorRoutes.some((r) => r.code === selectedRouteCode)) {
@@ -198,6 +204,23 @@ export function DriverBroadcaster({
 
         const token = getStoredToken();
         if (canPostRef.current && token) {
+          const wirePings = pings.map((p) => {
+            const resolvedBusId = p.busId ?? activeBusIdRef.current;
+            return {
+              trip_id: p.trip_id,
+              ...(resolvedBusId ? { busId: resolvedBusId } : {}),
+              bus_number: p.bus_number,
+              plate_number: p.plate_number,
+              lat: p.lat,
+              lon: p.lon,
+              speed_kmh: p.speed_kmh,
+              heading: p.heading,
+              accuracy_m: p.accuracy_m,
+              crowd_level: p.crowd_level,
+              ...(p.battery_pct !== undefined ? { battery_pct: p.battery_pct } : {}),
+              recorded_at: p.recorded_at,
+            };
+          });
           const res = await fetch('/api/telemetry/batch', {
             method: 'POST',
             headers: {
@@ -205,10 +228,7 @@ export function DriverBroadcaster({
               Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({
-              pings: pings.map((p) => ({
-                ...p,
-                busId: p.busId ?? activeBusIdRef.current,
-              })),
+              pings: wirePings,
             }),
           });
           if (!res.ok) {
@@ -583,7 +603,10 @@ export function DriverBroadcaster({
                 type="text"
                 disabled={shiftActive}
                 value={plateNumber}
-                onChange={(e) => setPlateNumber(e.target.value)}
+                onChange={(e) => {
+                  setPlateManuallyEdited(true);
+                  setPlateNumber(e.target.value);
+                }}
                 placeholder="AA-03-48291"
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               />

@@ -298,4 +298,37 @@ describe('TelemetryService (Multi-Source, BLE, Failover & Anti-Teleportation)', 
       }
     }
   });
+
+  it('replays backfill pings through MlEtaService with preserved timestamps without broadcasting', () => {
+    const mlMock = { recordTelemetryUpdate: vi.fn() };
+    const telemetryWithMl = new TelemetryService(
+      createConfig(),
+      routes,
+      buses,
+      tracking,
+      broadcaster,
+      mlMock as never,
+    );
+    const route = routes.findOne('AB056');
+    const path = tracking.getDirectionalPath(route, 'outbound');
+    const driverUser = { sub: driverId, role: Role.Driver };
+    const t0 = 1_700_000_000_000;
+    const p1 = pointAt(path, 400);
+
+    const res = telemetryWithMl.ingestCrewPing(
+      driverUser,
+      { busId, lat: p1.lat, lng: p1.lng, speedMps: 5.5, backfill: true },
+      t0 - 25_000,
+    );
+    expect(res.accepted).toBe(true);
+    expect(res.mode).toBe('backfill');
+    expect(mlMock.recordTelemetryUpdate).toHaveBeenCalledTimes(1);
+    expect(mlMock.recordTelemetryUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        busId,
+        routeCode: route.code,
+        timestampMs: t0 - 25_000,
+      }),
+    );
+  });
 });

@@ -84,7 +84,10 @@ describe('OffRouteDetourMatcher & OfflinePingQueue', () => {
       sendBatch: async (batch) => {
         if (!online) throw new Error('Offline');
         deliveredBatches.push(batch.length);
-        for (const p of batch) deliveredTimestamps.push(p.recorded_at);
+        for (const p of batch) {
+          expect('id' in p).toBe(false);
+          deliveredTimestamps.push(p.recorded_at);
+        }
       },
     });
 

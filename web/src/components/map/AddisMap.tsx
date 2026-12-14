@@ -35,6 +35,7 @@ import {
   createDirectionalPuckElement,
   emptyFeatureCollection,
   ensureGeoJsonSource,
+  ensureMapLibreWorker,
   lineFeatureCollection,
   type MapStyleKey,
   perturbCoordinateMeters,
@@ -447,6 +448,7 @@ export function AddisMap({
   // Initialize MapLibre GL JS (OpenFreeMap zero-API-key default) once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
+    ensureMapLibreWorker();
 
     const map = new maplibregl.Map({
       container: containerRef.current,
