@@ -1,0 +1,10 @@
+{
+  "trained_at": "2026-12-13T23:54:35.382668+00:00",
+  "observation_count": 10080,
+  "unique_segments": 30,
+  "travel_mae_sec": 8.06,
+  "travel_rmse_sec": 11.95,
+  "travel_mape_pct": 8.27,
+  "dwell_mae_sec": 4.91,
+  "promoted": true
+}

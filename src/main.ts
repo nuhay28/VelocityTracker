@@ -16,6 +16,8 @@ const API_ROUTE_PREFIXES = [
   '/routes',
   '/buses',
   '/tracking',
+  '/graph',
+  '/ml',
   '/reports',
   '/assistant',
   '/uploads',

@@ -1,7 +1,8 @@
-import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { BusDirection } from '../buses/bus.interface.js';
 import { haversineMeters, PathPoint } from '../common/utils/geo.util.js';
+import { MlEtaService } from '../ml/ml-eta.service.js';
 import type { BusRoute } from '../routes/route.interface.js';
 import { RoutesService } from '../routes/routes.service.js';
 import { BusPosition } from './bus-position.interface.js';
@@ -20,6 +21,7 @@ export class TrackingService implements OnModuleInit {
   constructor(
     private readonly routes: RoutesService,
     private readonly config?: ConfigService,
+    @Optional() private readonly mlEta?: MlEtaService,
   ) {}
 
   onModuleInit(): void {
@@ -88,6 +90,15 @@ export class TrackingService implements OnModuleInit {
               dwellSeconds,
             );
 
+        const mlPred = isAtTargetStop
+          ? { etaSeconds: 0, etaMinutes: 0, etaModel: 'kinematic' as const }
+          : this.mlEta?.predictBusToStopEta({
+              stops: path.stops,
+              busProgressM: position.progressM,
+              targetStopId: stop.id,
+              fallbackSpeedMps: position.smoothedSpeedMps,
+            });
+
         return {
           busId: position.busId,
           plateNumber: position.plateNumber,
@@ -96,6 +107,13 @@ export class TrackingService implements OnModuleInit {
           lat: position.lat,
           lng: position.lng,
           etaSeconds,
+          ...(mlPred
+            ? {
+                mlEtaMinutes: mlPred.etaMinutes,
+                mlEtaSeconds: mlPred.etaSeconds,
+                etaModel: mlPred.etaModel,
+              }
+            : { etaModel: 'kinematic' as const }),
           smoothedSpeedMps: Number(position.smoothedSpeedMps.toFixed(2)),
           geofenceStatus: isAtTargetStop ? 'AT_STOP' : position.geofenceStatus,
           source: position.source,
@@ -124,6 +142,43 @@ export class TrackingService implements OnModuleInit {
         distanceFromYouMeters,
       },
       buses,
+    };
+  }
+
+  async findNearestBusesLive(query: NearestBusQueryDto) {
+    const base = this.findNearestBuses(query);
+    if (!this.mlEta || base.buses.length === 0) return base;
+
+    const route = this.routes.findByCode(query.routeCode);
+    if (!route) return base;
+    const path = this.getDirectionalPath(route, query.direction);
+
+    const enrichedBuses = await Promise.all(
+      base.buses.map(async (bus) => {
+        if (bus.geofenceStatus === 'AT_STOP' || bus.distanceMeters === 0) {
+          return bus;
+        }
+        const pos = this.positions.get(bus.busId);
+        if (!pos) return bus;
+
+        const mlPred = await this.mlEta!.predictBusToStopEtaLive({
+          stops: path.stops,
+          busProgressM: pos.progressM,
+          targetStopId: base.stop.id,
+          fallbackSpeedMps: pos.smoothedSpeedMps,
+        });
+        return {
+          ...bus,
+          mlEtaMinutes: mlPred.etaMinutes,
+          mlEtaSeconds: mlPred.etaSeconds,
+          etaModel: mlPred.etaModel,
+        };
+      }),
+    );
+
+    return {
+      ...base,
+      buses: enrichedBuses,
     };
   }
 

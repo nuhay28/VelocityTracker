@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { BusesModule } from '../buses/buses.module.js';
+import { GraphModule } from '../graph/graph.module.js';
+import { MlModule } from '../ml/ml.module.js';
 import { RoutesModule } from '../routes/routes.module.js';
 import { HardwareAuthGuard } from './guards/hardware-auth.guard.js';
 import { PlannerService } from './planner.service.js';
@@ -12,7 +14,7 @@ import { TrackingService } from './tracking.service.js';
 import { WatchdogService } from './watchdog.service.js';
 
 @Module({
-  imports: [RoutesModule, BusesModule],
+  imports: [RoutesModule, BusesModule, GraphModule, MlModule],
   controllers: [TrackingController],
   providers: [
     TrackingBroadcaster,

@@ -63,6 +63,9 @@ interface RawTerminal {
   lng: number;
   corridor?: string;
   landmarkHint?: string;
+  plusCode?: string;
+  googleHubName?: string;
+  networkRole?: string;
   primaryStopId?: string;
   stopIds?: string[];
   routesServing?: string[];
@@ -180,6 +183,118 @@ export class RoutesService {
         });
       }
     }
+    for (const listener of this.routeCreatedListeners) {
+      listener(route);
+    }
+    return route;
+  }
+
+  /** Creates a BusRoute reusing existing verified stops by ID (preserving canonical segment IDs). */
+  createFromStopIds(input: {
+    code: string;
+    name: string;
+    orderedStopIds: string[];
+    operator?: string;
+    headwayMinutes?: number;
+    color?: string;
+    segmentShapes?: [number, number][][];
+  }): BusRoute {
+    if (this.findByCode(input.code)) {
+      throw new ConflictException('Route code already exists');
+    }
+
+    const outboundStops: Stop[] = input.orderedStopIds.map((stopId, i) => {
+      const cat = this.stopById.get(stopId);
+      if (!cat) {
+        throw new NotFoundException(`Stop '${stopId}' not found`);
+      }
+      return {
+        id: cat.id,
+        name: cat.name,
+        lat: cat.lat,
+        lng: cat.lng,
+        order: i + 1,
+        isTerminal: cat.isTerminal,
+        corridor: cat.corridor,
+        routesServing: cat.routesServing,
+        operators: cat.operators,
+      };
+    });
+
+    const inboundStops: Stop[] = [...outboundStops]
+      .reverse()
+      .map((s, i) => ({
+        ...s,
+        order: i + 1,
+      }));
+
+    const outboundShape: [number, number][] = [];
+    if (input.segmentShapes && input.segmentShapes.length > 0) {
+      for (const segShape of input.segmentShapes) {
+        for (const pt of segShape) {
+          const prev = outboundShape[outboundShape.length - 1];
+          if (!prev || prev[0] !== pt[0] || prev[1] !== pt[1]) {
+            outboundShape.push(pt);
+          }
+        }
+      }
+    } else {
+      for (const s of outboundStops) {
+        outboundShape.push([s.lat, s.lng]);
+      }
+    }
+
+    let distanceM = 0;
+    for (let i = 1; i < outboundShape.length; i++) {
+      distanceM += haversineMeters(
+        { lat: outboundShape[i - 1][0], lng: outboundShape[i - 1][1] },
+        { lat: outboundShape[i][0], lng: outboundShape[i][1] },
+      );
+    }
+    const distanceKm = Number((distanceM / 1000).toFixed(2));
+    const origin = outboundStops[0].name;
+    const destination = outboundStops[outboundStops.length - 1].name;
+
+    const route: BusRoute = {
+      id: randomUUID(),
+      code: input.code.trim(),
+      routeNumber: input.code.trim(),
+      operator: input.operator?.trim() || 'VelocityTrack',
+      name: input.name.trim(),
+      origin,
+      destination,
+      distanceKm,
+      headwayMinutes: input.headwayMinutes ?? 15,
+      serviceWindow: { start: '05:30', end: '21:30' },
+      color: input.color?.trim() || '#059669',
+      stops: outboundStops,
+      directions: {
+        outbound: {
+          directionId: 0,
+          direction: 'outbound',
+          headsign: destination,
+          origin,
+          destination,
+          distanceKm,
+          shapeSource: 'composed_graph',
+          stops: outboundStops,
+          shape: outboundShape,
+        },
+        inbound: {
+          directionId: 1,
+          direction: 'inbound',
+          headsign: origin,
+          origin: destination,
+          destination: origin,
+          distanceKm,
+          shapeSource: 'composed_graph',
+          stops: inboundStops,
+          shape: [...outboundShape].reverse(),
+        },
+      },
+    };
+
+    this.registerRoute(route);
     for (const listener of this.routeCreatedListeners) {
       listener(route);
     }
@@ -352,6 +467,9 @@ export class RoutesService {
         lng: rawTerminal.lng,
         corridor: rawTerminal.corridor ?? 'Addis Ababa',
         landmarkHint: rawTerminal.landmarkHint ?? '',
+        plusCode: rawTerminal.plusCode,
+        googleHubName: rawTerminal.googleHubName,
+        networkRole: rawTerminal.networkRole,
         primaryStopId: rawTerminal.primaryStopId ?? rawTerminal.stopIds?.[0] ?? '',
         stopIds: rawTerminal.stopIds ?? [],
         routesServing,

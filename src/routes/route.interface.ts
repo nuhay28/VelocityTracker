@@ -32,6 +32,9 @@ export interface Terminal {
   lng: number;
   corridor: string;
   landmarkHint: string;
+  plusCode?: string;
+  googleHubName?: string;
+  networkRole?: string;
   primaryStopId: string;
   stopIds: string[];
   routesServing: string[];

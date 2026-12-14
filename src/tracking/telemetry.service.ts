@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
@@ -12,6 +13,7 @@ import { BusesService } from '../buses/buses.service.js';
 import { Role } from '../common/enums/role.enum.js';
 import type { JwtPayload } from '../common/interfaces/authenticated-request.interface.js';
 import { haversineMeters, PathPoint } from '../common/utils/geo.util.js';
+import { MlEtaService } from '../ml/ml-eta.service.js';
 import { RoutesService } from '../routes/routes.service.js';
 import type { BusPosition } from './bus-position.interface.js';
 import type { BlePairDto } from './dto/ble-pair.dto.js';
@@ -160,6 +162,7 @@ export class TelemetryService {
     private readonly buses: BusesService,
     private readonly tracking: TrackingService,
     private readonly broadcaster: TrackingBroadcaster,
+    @Optional() private readonly mlEta?: MlEtaService,
   ) {}
 
   get silenceMs(): number {
@@ -1362,6 +1365,21 @@ export class TelemetryService {
 
     this.tracking.update(position);
     this.broadcaster.broadcastPosition(position);
+    const mappedCrowd =
+      position.crowdLevel === 'full' ? 'high' : position.crowdLevel;
+    this.mlEta?.recordTelemetryUpdate({
+      busId: bus.id,
+      routeCode: route.code,
+      operator: route.operator,
+      direction: bus.direction,
+      lat: snap.snappedPoint.lat,
+      lng: snap.snappedPoint.lng,
+      speedMps: rawSpeedMps,
+      progressM: finalProgressM,
+      timestampMs: now,
+      crowdLevel: mappedCrowd,
+      pathStops: path.stops,
+    });
     return position;
   }
 

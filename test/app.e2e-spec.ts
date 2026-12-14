@@ -71,7 +71,7 @@ describe('VelocityTrack API (e2e)', () => {
     expect(body.data.service).toBe('VelocityTrack API');
     expect(body.data.routesCount).toBe(211);
     expect(body.data.stopsCount).toBe(1194);
-    expect(body.data.terminalsCount).toBe(41);
+    expect(body.data.terminalsCount).toBe(42);
     expect(body.data.activeBuses).toBeGreaterThanOrEqual(40);
   });
 
@@ -93,9 +93,19 @@ describe('VelocityTrack API (e2e)', () => {
     expect((v01Res.body as ApiEnvelope<{ operator: string; fareEtb: number }>).data.operator).toBe('Green Addis');
 
     const termRes = await request(app.getHttpServer()).get('/routes/terminals').expect(200);
-    const terms = (termRes.body as ApiEnvelope<Array<{ id: string; nameAm?: string }>>).data;
-    expect(terms).toHaveLength(41);
+    const terms = (termRes.body as ApiEnvelope<Array<{
+      id: string;
+      nameAm?: string;
+      plusCode?: string;
+      googleHubName?: string;
+      networkRole?: string;
+    }>>).data;
+    expect(terms).toHaveLength(42);
     expect(terms.some((t) => Boolean(t.nameAm))).toBe(true);
+    const ayertena = terms.find((t) => t.id === 'term_ayertena');
+    expect(ayertena?.plusCode).toBe('XMQW+GM8');
+    expect(ayertena?.googleHubName).toBe('Ayertena Bus Station');
+    expect(ayertena?.networkRole).toBeTruthy();
 
     const stopRes = await request(app.getHttpServer())
       .get('/routes/stops?q=Meskel&limit=10')
@@ -278,11 +288,21 @@ describe('VelocityTrack API (e2e)', () => {
     const nearestBody = (nearestRes.body as ApiEnvelope<{
       route: { code: string };
       stop: { name: string };
-      buses: Array<{ busId: string; etaMinutes: number }>;
+      buses: Array<{
+        busId: string;
+        etaMinutes: number;
+        mlEtaMinutes?: number;
+        mlEtaSeconds?: number;
+        etaModel?: string;
+      }>;
     }>).data;
     expect(nearestBody.route.code).toBe('AB056');
     expect(nearestBody.stop.name).toBeTruthy();
     expect(Array.isArray(nearestBody.buses)).toBe(true);
+    if (nearestBody.buses.length > 0) {
+      expect(typeof nearestBody.buses[0].mlEtaMinutes).toBe('number');
+      expect(nearestBody.buses[0].etaModel).toBe('ml');
+    }
 
     const planRes = await request(app.getHttpServer())
       .get('/tracking/plan?fromStopId=stop_shero_meda_2&toLat=9.02032&toLng=38.80267')
@@ -378,5 +398,113 @@ describe('VelocityTrack API (e2e)', () => {
     expect(adminAck.ok).toBe(true);
     expect(adminAck.snapshot.summary.totalBuses).toBeGreaterThanOrEqual(36);
     adminSocket.disconnect();
+  });
+
+  it('exposes canonical shared graph, composes routes reusing shared segments, and serves ML ETA predictions', async () => {
+    const graphStatsRes = await request(app.getHttpServer()).get('/graph/stats').expect(200);
+    const graphStats = (graphStatsRes.body as ApiEnvelope<{
+      totalStops: number;
+      totalSegments: number;
+      sharedMultiRouteSegments: number;
+      topSharedSegments: Array<{ segmentId: string }>;
+    }>).data;
+    expect(graphStats.totalStops).toBe(1194);
+    expect(graphStats.sharedMultiRouteSegments).toBeGreaterThan(500);
+    expect(graphStats.topSharedSegments).toHaveLength(20);
+
+    const segsRes = await request(app.getHttpServer())
+      .get('/graph/segments?sharedOnly=true&limit=10')
+      .expect(200);
+    expect((segsRes.body as ApiEnvelope<unknown[]>).data).toHaveLength(10);
+
+    // Non-admin cannot compose routes
+    await request(app.getHttpServer())
+      .post('/routes/compose')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({
+        code: 'VT-NOPE',
+        name: 'Forbidden Route',
+        orderedStopIds: ['stop_shero_meda_2', 'stop_6_kilo_1'],
+      })
+      .expect(403);
+
+    // Admin composes a new route reusing shared segments
+    const composeRes = await request(app.getHttpServer())
+      .post('/routes/compose')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        code: 'VT-E2E',
+        name: 'Shiro Meda - Edna Mall Express',
+        orderedStopIds: [
+          'stop_shero_meda_2',
+          'stop_6_kilo_1',
+          'stop_arat_kilo_6',
+          'stop_estifanos_2',
+          'stop_edna_mall_1',
+        ],
+        headwayMinutes: 10,
+      })
+      .expect(201);
+    const composed = (composeRes.body as ApiEnvelope<{
+      route: { code: string };
+      reusedSegmentsCount: number;
+      newSegmentsCount: number;
+    }>).data;
+    expect(composed.route.code).toBe('VT-E2E');
+    expect(composed.reusedSegmentsCount).toBe(4);
+    expect(composed.newSegmentsCount).toBe(0);
+
+    await request(app.getHttpServer()).get('/routes/VT-E2E').expect(200);
+
+    // ML status, heatmap, route ETA prediction, retrain, replay-week
+    const mlStatusRes = await request(app.getHttpServer()).get('/ml/status').expect(200);
+    const mlStatus = (mlStatusRes.body as ApiEnvelope<{
+      model: { treeCount: number; maxDepth: number; validation: { maeSec: number } };
+      observationCount: number;
+      peakVsMiddaySample: { segmentId: string; peak0815Sec: number; midday1400Sec: number };
+    }>).data;
+    expect(mlStatus.model.treeCount).toBe(10);
+    expect(mlStatus.model.maxDepth).toBe(4);
+    expect(mlStatus.observationCount).toBeGreaterThan(2000);
+    expect(mlStatus.peakVsMiddaySample.peak0815Sec).toBeGreaterThan(
+      mlStatus.peakVsMiddaySample.midday1400Sec,
+    );
+
+    const encodedSeg = encodeURIComponent(mlStatus.peakVsMiddaySample.segmentId);
+    const heatmapRes = await request(app.getHttpServer())
+      .get(`/ml/heatmap/${encodedSeg}`)
+      .expect(200);
+    expect((heatmapRes.body as ApiEnvelope<{ slots24h: unknown[] }>).data.slots24h).toHaveLength(24);
+
+    const routeEtaRes = await request(app.getHttpServer())
+      .get('/ml/predict-route-eta?routeCode=56&direction=outbound&departureSlot=33&crowdLevel=high')
+      .expect(200);
+    const routeEta = (routeEtaRes.body as ApiEnvelope<{
+      routeCode: string;
+      totalEtaSeconds: number;
+      stops: unknown[];
+    }>).data;
+    expect(routeEta.routeCode).toBe('AB056');
+    expect(routeEta.totalEtaSeconds).toBeGreaterThan(600);
+    expect(routeEta.stops.length).toBeGreaterThan(10);
+
+    await request(app.getHttpServer())
+      .post('/ml/retrain')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .expect(403);
+
+    const retrainRes = await request(app.getHttpServer())
+      .post('/ml/retrain')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((retrainRes.body as ApiEnvelope<{ history: unknown[] }>).data.history.length).toBeGreaterThanOrEqual(2);
+
+    const replayRes = await request(app.getHttpServer())
+      .post('/ml/replay-week')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect((replayRes.body as ApiEnvelope<{ observationCount: number }>).data.observationCount).toBeGreaterThan(
+      mlStatus.observationCount,
+    );
   });
 });

@@ -44,7 +44,7 @@ export class TrackingController {
   @Public()
   @Get('nearest')
   nearest(@Query() query: NearestBusQueryDto) {
-    return this.tracking.findNearestBuses(query);
+    return this.tracking.findNearestBusesLive(query);
   }
 
   @Public()

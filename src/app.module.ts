@@ -11,6 +11,8 @@ import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { RoutesModule } from './routes/routes.module.js';
 import { BusesModule } from './buses/buses.module.js';
+import { GraphModule } from './graph/graph.module.js';
+import { MlModule } from './ml/ml.module.js';
 import { TrackingModule } from './tracking/tracking.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
@@ -22,6 +24,8 @@ import { AssistantModule } from './assistant/assistant.module.js';
     UsersModule,
     AuthModule,
     RoutesModule,
+    GraphModule,
+    MlModule,
     BusesModule,
     TrackingModule,
     ReportsModule,

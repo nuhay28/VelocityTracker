@@ -11,7 +11,7 @@ describe('RoutesService', () => {
     const stats = routes.getStats();
     expect(stats.routesCount).toBe(211);
     expect(stats.stopsCount).toBe(1194);
-    expect(stats.terminalsCount).toBe(41);
+    expect(stats.terminalsCount).toBe(42);
   });
 
   it('resolves Route 56 backward-compatibly by "56" and "AB056" and Route 1 by "1"', () => {
@@ -45,9 +45,16 @@ describe('RoutesService', () => {
     expect(withShape[0].directions.outbound.shape.length).toBeGreaterThan(0);
   });
 
-  it('returns terminals sorted by routeCount desc and searches stops with proximity sorting', () => {
+  it('returns terminals sorted by routeCount desc with Google/Amharic metadata and searches stops', () => {
     const terminals = routes.getTerminals();
-    expect(terminals.length).toBe(41);
+    expect(terminals.length).toBe(42);
+    const ayertena = terminals.find((t) => t.id === 'term_ayertena');
+    expect(ayertena).toBeDefined();
+    expect(ayertena?.plusCode).toBe('XMQW+GM8');
+    expect(ayertena?.googleHubName).toBe('Ayertena Bus Station');
+    expect(ayertena?.networkRole).toBeTruthy();
+    expect(ayertena?.nameAm).toBeTruthy();
+
     for (let i = 1; i < terminals.length; i++) {
       expect(terminals[i - 1].routeCount).toBeGreaterThanOrEqual(terminals[i].routeCount);
     }

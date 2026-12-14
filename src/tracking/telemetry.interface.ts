@@ -40,6 +40,9 @@ export interface NearestBusItem {
   lat: number;
   lng: number;
   etaSeconds: number;
+  mlEtaMinutes?: number;
+  mlEtaSeconds?: number;
+  etaModel?: 'ml' | 'ewma' | 'kinematic';
   smoothedSpeedMps: number;
   geofenceStatus: GeofenceStatus;
   source: TelemetrySource;
