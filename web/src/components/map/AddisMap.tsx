@@ -1,6 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
-import L from 'leaflet';
-import { Compass, Layers, LocateFixed, RotateCcw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import {
+  Activity,
+  Compass,
+  Layers,
+  LocateFixed,
+  Navigation,
+  Play,
+  Radio,
+  RotateCcw,
+  Square,
+} from 'lucide-react';
 import type {
   AddisTerminal,
   BusDirection,
@@ -10,17 +20,31 @@ import type {
   TripItinerary,
 } from '../../types/transit';
 import {
-  ADDIS_BOUNDS,
   ADDIS_CENTER,
-  bearingDegrees,
   getRouteShape,
   getRouteStopsForDirection,
-  haversineMeters,
   routeCodesMatch,
 } from '../../lib/geo';
 import { TELEMETRY_SOURCE_META } from '../../lib/telemetryMeta';
+import {
+  type InterpolatedPose,
+  type LngLat,
+  RoutePolylineIndex,
+  YangoVehicleTracker,
+} from '../../lib/yangoRoadTracker';
+import {
+  createDirectionalPuckElement,
+  emptyFeatureCollection,
+  ensureGeoJsonSource,
+  lineFeatureCollection,
+  type MapStyleKey,
+  perturbCoordinateMeters,
+  resolveMapStyle,
+  setGeoJsonSourceData,
+  toLngLatCoords,
+} from './mapStyles';
 
-export type MapLayerStyle = 'street' | 'satellite';
+export type MapLayerStyle = MapStyleKey;
 
 interface AddisMapProps {
   routes: BusRoute[];
@@ -39,28 +63,41 @@ interface AddisMapProps {
   onRequestLocate?: () => void;
 }
 
-interface BusAnimState {
-  marker: L.Marker;
-  prevLat: number;
-  prevLng: number;
-  currentLat: number;
-  currentLng: number;
-  targetLat: number;
-  targetLng: number;
-  prevHeading: number;
-  currentHeading: number;
-  targetHeading: number;
-  startTime: number;
-  durationMs: number;
+interface FleetBusRenderState {
+  busId: string;
+  marker: maplibregl.Marker;
+  tracker: YangoVehicleTracker | null;
+  routeKey: string;
+  lastFixKey: string;
+  latestPos: BusPosition;
+  fallbackLat: number;
+  fallbackLng: number;
+  fallbackHeading: number;
   visualSig: string;
 }
 
-function interpolateAngle(from: number, to: number, t: number): number {
-  const diff = (((to - from + 540) % 360) - 180);
-  return (from + diff * t + 360) % 360;
-}
+// Source & Layer IDs preserved cleanly across OpenFreeMap style switches
+const SRC_ROUTE_CASING = 'addis-route-casing-src';
+const SRC_ROUTE_REMAINING = 'addis-route-remaining-src';
+const SRC_ROUTE_COMPLETED = 'addis-route-completed-src';
+const SRC_TRIP_WALK = 'addis-trip-walk-src';
+const SRC_TRIP_BUS = 'addis-trip-bus-src';
+const SRC_RAW_GPS = 'addis-raw-gps-src';
 
-function createBusIconHtml(
+const DEFAULT_ADDIS_CURVE: LngLat[] = [
+  [38.7613, 9.0618],
+  [38.7618, 9.0542],
+  [38.7634, 9.0468],
+  [38.7631, 9.0394],
+  [38.7637, 9.0332],
+  [38.7615, 9.0265],
+  [38.7616, 9.0191],
+  [38.7612, 9.0105],
+  [38.7582, 9.0052],
+  [38.7596, 8.9978],
+];
+
+function createBusMarkerHtml(
   pos: BusPosition,
   operatorColor: string,
   shortCode: string,
@@ -98,7 +135,7 @@ function createBusIconHtml(
         white-space:nowrap;
         transform:scale(${isSelected ? 1.12 : 1});
       ">
-        <span style="display:inline-flex;transform:rotate(${Math.round(headingDeg)}deg);transition:transform 0.2s linear;">
+        <span data-vt-arrow="1" style="display:inline-flex;transform:rotate(${Math.round(headingDeg)}deg);">
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
             <path d="M6 1L10.5 10.5L6 8.3L1.5 10.5L6 1Z" fill="${isSelected ? '#F5B800' : '#FFFFFF'}"/>
           </svg>
@@ -120,29 +157,28 @@ function createBusIconHtml(
 }
 
 function slicePolylineBetweenStops(
-  shape: Array<[number, number]>,
+  shape: LngLat[],
   from: { lat: number; lng: number },
   to: { lat: number; lng: number },
-): Array<[number, number]> {
+): LngLat[] {
   if (shape.length < 2) {
     return [
-      [from.lat, from.lng],
-      [to.lat, to.lng],
+      [from.lng, from.lat],
+      [to.lng, to.lat],
     ];
   }
-
   let bestStartIdx = 0;
   let bestStartDist = Infinity;
   let bestEndIdx = shape.length - 1;
   let bestEndDist = Infinity;
 
-  shape.forEach((pt, idx) => {
-    const dStart = haversineMeters(from, { lat: pt[0], lng: pt[1] });
+  shape.forEach(([lng, lat], idx) => {
+    const dStart = Math.hypot(lat - from.lat, lng - from.lng);
     if (dStart < bestStartDist) {
       bestStartDist = dStart;
       bestStartIdx = idx;
     }
-    const dEnd = haversineMeters(to, { lat: pt[0], lng: pt[1] });
+    const dEnd = Math.hypot(lat - to.lat, lng - to.lng);
     if (dEnd < bestEndDist) {
       bestEndDist = dEnd;
       bestEndIdx = idx;
@@ -150,12 +186,33 @@ function slicePolylineBetweenStops(
   });
 
   if (bestStartIdx < bestEndIdx) {
-    return [[from.lat, from.lng], ...shape.slice(bestStartIdx, bestEndIdx + 1), [to.lat, to.lng]];
+    return [[from.lng, from.lat], ...shape.slice(bestStartIdx, bestEndIdx + 1), [to.lng, to.lat]];
   }
   return [
-    [from.lat, from.lng],
-    [to.lat, to.lng],
+    [from.lng, from.lat],
+    [to.lng, to.lat],
   ];
+}
+
+function attachHoverPopup(
+  marker: maplibregl.Marker,
+  map: maplibregl.Map,
+  html: string,
+): void {
+  const popup = new maplibregl.Popup({
+    closeButton: false,
+    closeOnClick: false,
+    offset: 12,
+    maxWidth: '270px',
+  }).setHTML(html);
+
+  const el = marker.getElement();
+  el.addEventListener('mouseenter', () => {
+    popup.setLngLat(marker.getLngLat()).addTo(map);
+  });
+  el.addEventListener('mouseleave', () => {
+    popup.remove();
+  });
 }
 
 export function AddisMap({
@@ -175,256 +232,463 @@ export function AddisMap({
   onRequestLocate,
 }: AddisMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const streetLayerRef = useRef<L.TileLayer | null>(null);
-  const satLayerRef = useRef<L.TileLayer | null>(null);
-  const satLabelsRef = useRef<L.TileLayer | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const activePopupRef = useRef<maplibregl.Popup | null>(null);
 
-  const routeLayerRef = useRef<L.LayerGroup | null>(null);
-  const terminalLayerRef = useRef<L.LayerGroup | null>(null);
-  const tripLayerRef = useRef<L.LayerGroup | null>(null);
-  const userLayerRef = useRef<L.LayerGroup | null>(null);
-  const busLayerRef = useRef<L.LayerGroup | null>(null);
+  const terminalMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const stopMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const tripMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const busRenderMapRef = useRef<Map<string, FleetBusRenderState>>(new Map());
+  const polylineCacheRef = useRef<Map<string, RoutePolylineIndex>>(new Map());
 
-  const busAnimMapRef = useRef<Map<string, BusAnimState>>(new Map());
   const callbacksRef = useRef({ onSelectBus, onSelectStop, onSelectTerminal });
   callbacksRef.current = { onSelectBus, onSelectStop, onSelectTerminal };
 
-  const [layerStyle, setLayerStyle] = useState<MapLayerStyle>('street');
-  const [zoomLevel, setZoomLevel] = useState(13);
+  const [layerStyle, setLayerStyle] = useState<MapStyleKey>('liberty');
+  const [zoomLevel, setZoomLevel] = useState(12.8);
+  const [roadLockLabOpen, setRoadLockLabOpen] = useState(false);
+  const [showRawGps, setShowRawGps] = useState(false);
+  const [simulatingDrive, setSimulatingDrive] = useState(false);
+  const [followSimBus, setFollowSimBus] = useState(true);
+  const [simPose, setSimPose] = useState<InterpolatedPose | null>(null);
 
-  // Initialize Leaflet map once
+  const simMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const simTrackerRef = useRef<YangoVehicleTracker | null>(null);
+  const rawGpsPointsRef = useRef<Array<{ lon: number; lat: number; errM: number }>>([]);
+  const showRawGpsRef = useRef(showRawGps);
+  showRawGpsRef.current = showRawGps;
+  const followSimBusRef = useRef(followSimBus);
+  followSimBusRef.current = followSimBus;
+  const simulatingDriveRef = useRef(simulatingDrive);
+  simulatingDriveRef.current = simulatingDrive;
+
+  const overlaySnapshotRef = useRef<{
+    casing: GeoJSON.FeatureCollection;
+    remaining: GeoJSON.FeatureCollection;
+    completed: GeoJSON.FeatureCollection;
+    tripWalk: GeoJSON.FeatureCollection;
+    tripBus: GeoJSON.FeatureCollection;
+    routeColor: string;
+  }>({
+    casing: emptyFeatureCollection(),
+    remaining: emptyFeatureCollection(),
+    completed: emptyFeatureCollection(),
+    tripWalk: emptyFeatureCollection(),
+    tripBus: emptyFeatureCollection(),
+    routeColor: '#1779C2',
+  });
+
+  const getPolylineIndexFor = useCallback(
+    (routeCode: string, direction: BusDirection): RoutePolylineIndex | null => {
+      const route = routes.find((r) => routeCodesMatch(r.code, routeCode));
+      if (!route) return null;
+      const key = `${route.code}:${direction}`;
+      const cached = polylineCacheRef.current.get(key);
+      if (cached) return cached;
+      const rawCoords = toLngLatCoords(getRouteShape(route, direction));
+      if (rawCoords.length < 2) return null;
+      const idx = new RoutePolylineIndex(rawCoords);
+      polylineCacheRef.current.set(key, idx);
+      return idx;
+    },
+    [routes],
+  );
+
+  // Active corridor polyline for Road-Lock demo (selected route or curved Addis fallback)
+  const demoCorridorCoords = useMemo<LngLat[]>(() => {
+    if (selectedRoute) {
+      const pts = toLngLatCoords(getRouteShape(selectedRoute, selectedDirection));
+      if (pts.length >= 2) return pts;
+    }
+    const route56 = routes.find((r) => routeCodesMatch(r.code, 'AB056'));
+    if (route56) {
+      const pts = toLngLatCoords(getRouteShape(route56, 'outbound'));
+      if (pts.length >= 2) return pts;
+    }
+    return DEFAULT_ADDIS_CURVE;
+  }, [routes, selectedRoute, selectedDirection]);
+
+  const demoPolyline = useMemo(
+    () => new RoutePolylineIndex(demoCorridorCoords),
+    [demoCorridorCoords],
+  );
+
+  const ensureAllOverlayLayers = useCallback((map: maplibregl.Map) => {
+    const snap = overlaySnapshotRef.current;
+
+    ensureGeoJsonSource(map, SRC_ROUTE_CASING, snap.casing);
+    ensureGeoJsonSource(map, SRC_ROUTE_REMAINING, snap.remaining);
+    ensureGeoJsonSource(map, SRC_ROUTE_COMPLETED, snap.completed);
+    ensureGeoJsonSource(map, SRC_TRIP_WALK, snap.tripWalk);
+    ensureGeoJsonSource(map, SRC_TRIP_BUS, snap.tripBus);
+    ensureGeoJsonSource(map, SRC_RAW_GPS, emptyFeatureCollection());
+
+    if (!map.getLayer('addis-route-casing')) {
+      map.addLayer({
+        id: 'addis-route-casing',
+        type: 'line',
+        source: SRC_ROUTE_CASING,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 8, 'line-opacity': 0.92 },
+      });
+    }
+    if (!map.getLayer('route-completed')) {
+      map.addLayer({
+        id: 'route-completed',
+        type: 'line',
+        source: SRC_ROUTE_COMPLETED,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#64748B', 'line-width': 4.5, 'line-opacity': 0.85 },
+      });
+    }
+    if (!map.getLayer('route-remaining')) {
+      map.addLayer({
+        id: 'route-remaining',
+        type: 'line',
+        source: SRC_ROUTE_REMAINING,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': snap.routeColor,
+          'line-width': 4.5,
+          'line-opacity': 0.96,
+        },
+      });
+    } else {
+      map.setPaintProperty('route-remaining', 'line-color', snap.routeColor);
+    }
+
+    if (!map.getLayer('addis-trip-walk')) {
+      map.addLayer({
+        id: 'addis-trip-walk',
+        type: 'line',
+        source: SRC_TRIP_WALK,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#111318',
+          'line-width': 3.5,
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.82,
+        },
+      });
+    }
+    if (!map.getLayer('addis-trip-bus-casing')) {
+      map.addLayer({
+        id: 'addis-trip-bus-casing',
+        type: 'line',
+        source: SRC_TRIP_BUS,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#FFFFFF', 'line-width': 8.5, 'line-opacity': 0.92 },
+      });
+    }
+    if (!map.getLayer('addis-trip-bus')) {
+      map.addLayer({
+        id: 'addis-trip-bus',
+        type: 'line',
+        source: SRC_TRIP_BUS,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ['coalesce', ['get', 'color'], '#1779C2'],
+          'line-width': 5,
+          'line-opacity': 0.96,
+        },
+      });
+    }
+    if (!map.getLayer('raw-gps-pulse')) {
+      map.addLayer({
+        id: 'raw-gps-pulse',
+        type: 'circle',
+        source: SRC_RAW_GPS,
+        paint: {
+          'circle-radius': 8,
+          'circle-color': 'rgba(225, 29, 72, 0.25)',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#E11D48',
+        },
+      });
+    }
+    if (!map.getLayer('raw-gps-dot')) {
+      map.addLayer({
+        id: 'raw-gps-dot',
+        type: 'circle',
+        source: SRC_RAW_GPS,
+        paint: {
+          'circle-radius': 4,
+          'circle-color': '#E11D48',
+          'circle-stroke-width': 1.5,
+          'circle-color-transition': { duration: 0 },
+          'circle-stroke-color': '#FFFFFF',
+        },
+      });
+    }
+  }, []);
+
+  // Initialize MapLibre GL JS (OpenFreeMap zero-API-key default) once
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const bounds = L.latLngBounds(ADDIS_BOUNDS[0], ADDIS_BOUNDS[1]);
-    const map = L.map(containerRef.current, {
-      center: ADDIS_CENTER,
-      zoom: 13,
-      minZoom: 11,
-      maxZoom: 18,
-      maxBounds: bounds,
-      maxBoundsViscosity: 1.0,
-      zoomControl: false,
-      attributionControl: true,
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: resolveMapStyle('liberty'),
+      center: [ADDIS_CENTER[1], ADDIS_CENTER[0]],
+      zoom: 12.8,
+      minZoom: 10.5,
+      maxZoom: 18.5,
+      pitch: 42,
+      maxBounds: [
+        [38.60, 8.79],
+        [38.94, 9.14],
+      ],
+      attributionControl: false,
+      canvasContextAttributes: { antialias: true },
     });
 
-    const streetLayer = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-      {
-        attribution: 'Tiles &copy; Esri &mdash; Addis Ababa Streets',
-        maxZoom: 19,
-      },
-    );
-
-    const satLayer = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      {
-        attribution: 'Tiles &copy; Esri &mdash; Addis Ababa Satellite',
-        maxZoom: 19,
-      },
-    );
-
-    const satLabels = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
-      {
-        maxZoom: 19,
-        pane: 'overlayPane',
-      },
-    );
-
-    streetLayer.addTo(map);
-    L.control.zoom({ position: 'topright' }).addTo(map);
-
-    const routeLayer = L.layerGroup().addTo(map);
-    const terminalLayer = L.layerGroup().addTo(map);
-    const tripLayer = L.layerGroup().addTo(map);
-    const userLayer = L.layerGroup().addTo(map);
-    const busLayer = L.layerGroup().addTo(map);
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
 
     map.on('zoomend', () => {
       setZoomLevel(map.getZoom());
     });
 
+    map.on('style.load', () => {
+      ensureAllOverlayLayers(map);
+    });
+
     mapRef.current = map;
-    streetLayerRef.current = streetLayer;
-    satLayerRef.current = satLayer;
-    satLabelsRef.current = satLabels;
-    routeLayerRef.current = routeLayer;
-    terminalLayerRef.current = terminalLayer;
-    tripLayerRef.current = tripLayer;
-    userLayerRef.current = userLayer;
-    busLayerRef.current = busLayer;
 
     return () => {
+      activePopupRef.current?.remove();
+      for (const m of terminalMarkersRef.current) m.remove();
+      for (const m of stopMarkersRef.current) m.remove();
+      for (const m of tripMarkersRef.current) m.remove();
+      userMarkerRef.current?.remove();
+      simMarkerRef.current?.remove();
+      for (const item of busRenderMapRef.current.values()) item.marker.remove();
+      busRenderMapRef.current.clear();
       map.remove();
       mapRef.current = null;
-      busAnimMapRef.current.clear();
     };
-  }, []);
+  }, [ensureAllOverlayLayers]);
 
-  // Switch Street vs Satellite layers cleanly
+  // Style switching (Liberty 3D, Bright, Dark, Satellite) with zero API keys
   useEffect(() => {
     const map = mapRef.current;
-    const street = streetLayerRef.current;
-    const sat = satLayerRef.current;
-    const labels = satLabelsRef.current;
-    if (!map || !street || !sat || !labels) return;
-
-    if (layerStyle === 'street') {
-      if (map.hasLayer(sat)) map.removeLayer(sat);
-      if (map.hasLayer(labels)) map.removeLayer(labels);
-      if (!map.hasLayer(street)) street.addTo(map);
-    } else {
-      if (map.hasLayer(street)) map.removeLayer(street);
-      if (!map.hasLayer(sat)) sat.addTo(map);
-      if (!map.hasLayer(labels)) labels.addTo(map);
-    }
+    if (!map) return;
+    map.setStyle(resolveMapStyle(layerStyle));
   }, [layerStyle]);
 
-  // Render 42 Curated Addis Terminals (zoom-aware density)
+  // Render 42 Curated Addis Terminals with Amharic + Google Maps Plus Codes
   useEffect(() => {
-    const group = terminalLayerRef.current;
-    if (!group) return;
-    group.clearLayers();
+    const map = mapRef.current;
+    if (!map) return;
+
+    for (const m of terminalMarkersRef.current) m.remove();
+    terminalMarkersRef.current = [];
 
     const maxToShow = zoomLevel >= 14 ? terminals.length : zoomLevel >= 13 ? 24 : 15;
     const visible = terminals.slice(0, maxToShow);
 
     for (const term of visible) {
       const shortName = term.name.split('/')[0].replace(' Terminal', '').trim();
-      const icon = L.divIcon({
-        className: 'vt-stop-marker',
-        iconSize: [140, 28],
-        iconAnchor: [70, 14],
-        html: `
-          <div style="display:flex;align-items:center;justify-content:center;pointer-events:auto;">
-            <div style="
-              display:inline-flex;align-items:center;gap:5px;
-              background:rgba(255,255,255,0.94);
-              border:1px solid #D1D5DB;
-              border-radius:8px;
-              padding:2px 7px;
-              box-shadow:0 2px 6px rgba(17,19,24,0.12);
-              font-size:10px;font-weight:700;color:#111318;
-              white-space:nowrap;
-            ">
-              <span style="width:7px;height:7px;border-radius:2px;background:#F5B800;border:1px solid #111318;flex-shrink:0;"></span>
-              <span>${shortName}</span>
-            </div>
-          </div>
-        `,
-      });
+      const el = document.createElement('div');
+      el.className = 'vt-stop-marker';
+      el.style.cursor = 'pointer';
+      el.innerHTML = `
+        <div style="
+          display:inline-flex;align-items:center;gap:5px;
+          background:rgba(255,255,255,0.95);
+          border:1px solid #D1D5DB;
+          border-radius:8px;
+          padding:2px 7px;
+          box-shadow:0 2px 6px rgba(17,19,24,0.14);
+          font-size:10px;font-weight:700;color:#111318;
+          white-space:nowrap;
+        ">
+          <span style="width:7px;height:7px;border-radius:2px;background:#F5B800;border:1px solid #111318;flex-shrink:0;"></span>
+          <span>${shortName}</span>
+        </div>
+      `;
 
-      const marker = L.marker([term.lat, term.lng], { icon, zIndexOffset: 50 });
-      marker.on('click', () => {
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([term.lng, term.lat])
+        .addTo(map);
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         callbacksRef.current.onSelectTerminal?.(term);
       });
+
       const plusCodePill = term.plusCode
         ? ` <span style="font-family:'JetBrains Mono',monospace;font-size:10px;background:#F4F5F7;border:1px solid #E5E7EB;border-radius:4px;padding:0 4px;color:#111318;">${term.plusCode}</span>`
         : '';
       const roleLine = term.networkRole ?? term.landmarkHint;
-      marker.bindTooltip(
+      attachHoverPopup(
+        marker,
+        map,
         `<div style="font-size:11px;max-width:255px;white-space:normal;">
           <div><strong>${term.name}</strong>${term.nameAm ? ` <span style="color:#5C6472;">(${term.nameAm})</span>` : ''}${plusCodePill}</div>
           <div style="color:#5C6472;margin-top:2px;">${term.routeCount} bus routes · ${roleLine}</div>
         </div>`,
-        { direction: 'top', offset: [0, -8] },
       );
-      marker.addTo(group);
+
+      terminalMarkersRef.current.push(marker);
     }
   }, [terminals, zoomLevel]);
 
-  // Render Selected Route Road-Snapped Polyline + Directional Stops
+  // Render Selected Route Road Polyline & Interactive Stop Pins
   useEffect(() => {
     const map = mapRef.current;
-    const group = routeLayerRef.current;
-    if (!map || !group) return;
-    group.clearLayers();
+    if (!map) return;
 
-    if (!selectedRoute || selectedItinerary) return;
+    for (const m of stopMarkersRef.current) m.remove();
+    stopMarkersRef.current = [];
 
-    const shape = getRouteShape(selectedRoute, selectedDirection);
+    if (!selectedRoute || selectedItinerary) {
+      if (!simulatingDrive) {
+        overlaySnapshotRef.current.casing = emptyFeatureCollection();
+        overlaySnapshotRef.current.remaining = emptyFeatureCollection();
+        overlaySnapshotRef.current.completed = emptyFeatureCollection();
+      } else {
+        const line = lineFeatureCollection(demoCorridorCoords);
+        overlaySnapshotRef.current.casing = line;
+        overlaySnapshotRef.current.remaining = line;
+        overlaySnapshotRef.current.routeColor = '#0EA5E9';
+      }
+      if (map.isStyleLoaded()) {
+        ensureAllOverlayLayers(map);
+        setGeoJsonSourceData(map, SRC_ROUTE_CASING, overlaySnapshotRef.current.casing);
+        setGeoJsonSourceData(map, SRC_ROUTE_REMAINING, overlaySnapshotRef.current.remaining);
+        setGeoJsonSourceData(map, SRC_ROUTE_COMPLETED, overlaySnapshotRef.current.completed);
+      }
+      return;
+    }
+
+    const lngLatShape = toLngLatCoords(getRouteShape(selectedRoute, selectedDirection));
     const stops = getRouteStopsForDirection(selectedRoute, selectedDirection);
     const color = selectedRoute.color || '#1779C2';
+    overlaySnapshotRef.current.routeColor = color;
 
-    if (shape.length >= 2) {
-      L.polyline(shape, {
-        color: '#FFFFFF',
-        weight: 8,
-        opacity: 0.9,
-        lineJoin: 'round',
-      }).addTo(group);
+    if (lngLatShape.length >= 2) {
+      const fullLine = lineFeatureCollection(lngLatShape);
+      overlaySnapshotRef.current.casing = fullLine;
+      overlaySnapshotRef.current.remaining = fullLine;
+      overlaySnapshotRef.current.completed = emptyFeatureCollection();
 
-      const mainLine = L.polyline(shape, {
-        color,
-        weight: 4.5,
-        opacity: 0.95,
-        lineJoin: 'round',
-      }).addTo(group);
+      if (map.isStyleLoaded()) {
+        ensureAllOverlayLayers(map);
+        setGeoJsonSourceData(map, SRC_ROUTE_CASING, fullLine);
+        setGeoJsonSourceData(map, SRC_ROUTE_REMAINING, fullLine);
+        setGeoJsonSourceData(map, SRC_ROUTE_COMPLETED, emptyFeatureCollection());
+      }
 
-      const paddingLeft = hasLeftRailOffset ? 420 : 24;
-      map.fitBounds(mainLine.getBounds(), {
-        paddingTopLeft: [paddingLeft, 72],
-        paddingBottomRight: [24, 190],
-        maxZoom: 15,
-      });
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      for (const [lng, lat] of lngLatShape) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+
+      const padLeft = hasLeftRailOffset ? 420 : 28;
+      map.fitBounds(
+        [
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ],
+        {
+          padding: { top: 76, left: padLeft, right: 28, bottom: 200 },
+          maxZoom: 15,
+          duration: 600,
+        },
+      );
     }
 
     stops.forEach((stop, idx) => {
       const isOrigin = idx === 0;
       const isDest = idx === stops.length - 1;
       const isPicked = selectedStop?.id === stop.id;
+      const size = isPicked ? 16 : isOrigin || isDest ? 14 : 10;
+      const fill = isPicked ? '#F5B800' : isOrigin ? '#0F9D58' : isDest ? '#111318' : color;
+      const ring = isPicked ? '#111318' : '#FFFFFF';
 
-      const marker = L.circleMarker([stop.lat, stop.lng], {
-        radius: isPicked ? 8 : isOrigin || isDest ? 7 : 5,
-        color: isPicked ? '#111318' : '#FFFFFF',
-        weight: isPicked ? 3 : 2,
-        fillColor: isPicked ? '#F5B800' : isOrigin ? '#0F9D58' : isDest ? '#111318' : color,
-        fillOpacity: 1,
-      });
+      const el = document.createElement('div');
+      el.className = 'vt-stop-marker';
+      el.style.width = `${size}px`;
+      el.style.height = `${size}px`;
+      el.style.borderRadius = '9999px';
+      el.style.backgroundColor = fill;
+      el.style.border = `${isPicked ? 3 : 2}px solid ${ring}`;
+      el.style.boxShadow = '0 1px 4px rgba(17,19,24,0.3)';
+      el.style.cursor = 'pointer';
 
-      marker.on('click', () => {
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([stop.lng, stop.lat])
+        .addTo(map);
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
         callbacksRef.current.onSelectStop?.(stop);
       });
 
-      marker.bindTooltip(
+      attachHoverPopup(
+        marker,
+        map,
         `<div style="font-size:11px;"><strong>${stop.name}</strong><br/>Stop ${idx + 1} of ${stops.length} · Click for live ETAs</div>`,
-        { direction: 'top', offset: [0, -6] },
       );
 
-      marker.addTo(group);
+      stopMarkersRef.current.push(marker);
     });
-  }, [selectedRoute, selectedDirection, selectedStop, selectedItinerary, hasLeftRailOffset]);
+  }, [
+    selectedRoute,
+    selectedDirection,
+    selectedStop,
+    selectedItinerary,
+    hasLeftRailOffset,
+    simulatingDrive,
+    demoCorridorCoords,
+    ensureAllOverlayLayers,
+  ]);
 
   // Render Trip Plan Polyline & Transfer Hubs
   useEffect(() => {
     const map = mapRef.current;
-    const group = tripLayerRef.current;
-    if (!map || !group) return;
-    group.clearLayers();
+    if (!map) return;
 
-    if (!selectedItinerary) return;
+    for (const m of tripMarkersRef.current) m.remove();
+    tripMarkersRef.current = [];
 
-    const boundsPts: Array<[number, number]> = [];
+    if (!selectedItinerary) {
+      overlaySnapshotRef.current.tripWalk = emptyFeatureCollection();
+      overlaySnapshotRef.current.tripBus = emptyFeatureCollection();
+      if (map.isStyleLoaded()) {
+        setGeoJsonSourceData(map, SRC_TRIP_WALK, emptyFeatureCollection());
+        setGeoJsonSourceData(map, SRC_TRIP_BUS, emptyFeatureCollection());
+      }
+      return;
+    }
+
+    const walkFeatures: GeoJSON.Feature[] = [];
+    const busFeatures: GeoJSON.Feature[] = [];
+    const boundsPts: LngLat[] = [];
 
     selectedItinerary.legs.forEach((leg, idx) => {
       if (leg.type === 'WALK') {
-        const from = leg.fromStop
-          ? [leg.fromStop.lat, leg.fromStop.lng]
+        const from: LngLat | null = leg.fromStop
+          ? [leg.fromStop.lng, leg.fromStop.lat]
           : userLocation
-            ? [userLocation.lat, userLocation.lng]
+            ? [userLocation.lng, userLocation.lat]
             : null;
-        const to = leg.toStop ? [leg.toStop.lat, leg.toStop.lng] : null;
+        const to: LngLat | null = leg.toStop ? [leg.toStop.lng, leg.toStop.lat] : null;
         if (from && to) {
-          const pts: Array<[number, number]> = [from as [number, number], to as [number, number]];
-          boundsPts.push(...pts);
-          L.polyline(pts, {
-            color: '#111318',
-            weight: 3.5,
-            dashArray: '5, 7',
-            opacity: 0.8,
-          }).addTo(group);
+          boundsPts.push(from, to);
+          walkFeatures.push({
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'LineString', coordinates: [from, to] },
+          });
         }
         return;
       }
@@ -435,93 +699,119 @@ export function AddisMap({
         );
         const color = route?.color ?? '#1779C2';
         const fullShape = route
-          ? getRouteShape(route, leg.direction ?? 'outbound')
+          ? toLngLatCoords(getRouteShape(route, leg.direction ?? 'outbound'))
           : ([
-              [leg.fromStop.lat, leg.fromStop.lng],
-              [leg.toStop.lat, leg.toStop.lng],
-            ] as Array<[number, number]>);
-
+              [leg.fromStop.lng, leg.fromStop.lat],
+              [leg.toStop.lng, leg.toStop.lat],
+            ] as LngLat[]);
         const segPts =
           leg.shape && leg.shape.length >= 2
-            ? leg.shape
+            ? toLngLatCoords(leg.shape)
             : slicePolylineBetweenStops(fullShape, leg.fromStop, leg.toStop);
+
         boundsPts.push(...segPts);
+        busFeatures.push({
+          type: 'Feature',
+          properties: { color },
+          geometry: { type: 'LineString', coordinates: segPts },
+        });
 
-        L.polyline(segPts, {
-          color: '#FFFFFF',
-          weight: 8.5,
-          opacity: 0.92,
-        }).addTo(group);
+        const makePin = (lat: number, lng: number, fill: string, ring: string, tip: string) => {
+          const el = document.createElement('div');
+          el.className = 'vt-stop-marker';
+          el.style.width = '14px';
+          el.style.height = '14px';
+          el.style.borderRadius = '9999px';
+          el.style.backgroundColor = fill;
+          el.style.border = `2.5px solid ${ring}`;
+          const m = new maplibregl.Marker({ element: el, anchor: 'center' })
+            .setLngLat([lng, lat])
+            .addTo(map);
+          attachHoverPopup(m, map, tip);
+          tripMarkersRef.current.push(m);
+        };
 
-        L.polyline(segPts, {
-          color,
-          weight: 5,
-          opacity: 0.96,
-        }).addTo(group);
-
-        // Boarding pin
-        L.circleMarker([leg.fromStop.lat, leg.fromStop.lng], {
-          radius: 7,
-          color: '#111318',
-          weight: 2.5,
-          fillColor: idx <= 1 ? '#0F9D58' : '#F5B800',
-          fillOpacity: 1,
-        })
-          .bindTooltip(
-            `<strong>${idx <= 1 ? 'Board' : 'Transfer to'} ${leg.routeCode ?? ''}</strong><br/>${leg.fromStop.name}`,
-          )
-          .addTo(group);
-
-        // Alighting pin
-        L.circleMarker([leg.toStop.lat, leg.toStop.lng], {
-          radius: 7,
-          color: '#FFFFFF',
-          weight: 2.5,
-          fillColor: '#111318',
-          fillOpacity: 1,
-        })
-          .bindTooltip(`<strong>Alight</strong><br/>${leg.toStop.name}`)
-          .addTo(group);
+        makePin(
+          leg.fromStop.lat,
+          leg.fromStop.lng,
+          idx <= 1 ? '#0F9D58' : '#F5B800',
+          '#111318',
+          `<strong>${idx <= 1 ? 'Board' : 'Transfer to'} ${leg.routeCode ?? ''}</strong><br/>${leg.fromStop.name}`,
+        );
+        makePin(
+          leg.toStop.lat,
+          leg.toStop.lng,
+          '#111318',
+          '#FFFFFF',
+          `<strong>Alight</strong><br/>${leg.toStop.name}`,
+        );
       }
     });
 
-    if (boundsPts.length >= 2) {
-      const paddingLeft = hasLeftRailOffset ? 420 : 28;
-      map.fitBounds(L.latLngBounds(boundsPts), {
-        paddingTopLeft: [paddingLeft, 80],
-        paddingBottomRight: [28, 220],
-        maxZoom: 15,
-      });
-    }
-  }, [selectedItinerary, routes, userLocation, hasLeftRailOffset]);
+    const walkFc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: walkFeatures };
+    const busFc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: busFeatures };
+    overlaySnapshotRef.current.tripWalk = walkFc;
+    overlaySnapshotRef.current.tripBus = busFc;
 
-  // Render User Origin / GPS Pulse Marker
+    if (map.isStyleLoaded()) {
+      ensureAllOverlayLayers(map);
+      setGeoJsonSourceData(map, SRC_TRIP_WALK, walkFc);
+      setGeoJsonSourceData(map, SRC_TRIP_BUS, busFc);
+    }
+
+    if (boundsPts.length >= 2) {
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      for (const [lng, lat] of boundsPts) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      map.fitBounds(
+        [
+          [minLng, minLat],
+          [maxLng, maxLat],
+        ],
+        {
+          padding: { top: 80, left: hasLeftRailOffset ? 420 : 28, right: 28, bottom: 220 },
+          maxZoom: 15,
+          duration: 600,
+        },
+      );
+    }
+  }, [selectedItinerary, routes, userLocation, hasLeftRailOffset, ensureAllOverlayLayers]);
+
+  // Render User Origin Marker
   useEffect(() => {
-    const group = userLayerRef.current;
-    if (!group) return;
-    group.clearLayers();
+    const map = mapRef.current;
+    if (!map) return;
+
+    userMarkerRef.current?.remove();
+    userMarkerRef.current = null;
     if (!userLocation) return;
 
-    const icon = L.divIcon({
-      className: 'vt-stop-marker',
-      iconSize: [28, 28],
-      iconAnchor: [14, 14],
-      html: `
-        <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
-          <span class="vt-live-pulse" style="position:absolute;width:24px;height:24px;border-radius:9999px;background:rgba(23,121,194,0.28);"></span>
-          <span style="position:relative;width:13px;height:13px;border-radius:9999px;background:#1779C2;border:2.5px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></span>
-        </div>
-      `,
-    });
-    L.marker([userLocation.lat, userLocation.lng], { icon, zIndexOffset: 900 })
-      .bindTooltip('Your location')
-      .addTo(group);
+    const el = document.createElement('div');
+    el.className = 'vt-stop-marker';
+    el.innerHTML = `
+      <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
+        <span class="vt-live-pulse" style="position:absolute;width:24px;height:24px;border-radius:9999px;background:rgba(23,121,194,0.28);"></span>
+        <span style="position:relative;width:13px;height:13px;border-radius:9999px;background:#1779C2;border:2.5px solid #FFFFFF;box-shadow:0 2px 6px rgba(0,0,0,0.3);"></span>
+      </div>
+    `;
+    const m = new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([userLocation.lng, userLocation.lat])
+      .addTo(map);
+    attachHoverPopup(m, map, 'Your location');
+    userMarkerRef.current = m;
   }, [userLocation]);
 
-  // Update Live Bus Targets for 60fps Interpolation
+  // Feed incoming BusPositions into YangoVehicleTrackers
   useEffect(() => {
-    const group = busLayerRef.current;
-    if (!group) return;
+    const map = mapRef.current;
+    if (!map) return;
 
     const visiblePositions = positions.filter((p) => {
       if (!p.busId || !p.routeCode) return false;
@@ -538,14 +828,14 @@ export function AddisMap({
     });
 
     const activeIds = new Set(visiblePositions.map((p) => p.busId));
-    for (const [busId, anim] of busAnimMapRef.current.entries()) {
+    for (const [busId, state] of busRenderMapRef.current.entries()) {
       if (!activeIds.has(busId)) {
-        group.removeLayer(anim.marker);
-        busAnimMapRef.current.delete(busId);
+        state.marker.remove();
+        busRenderMapRef.current.delete(busId);
       }
     }
 
-    const now = performance.now();
+    const nowMs = Date.now();
 
     for (const pos of visiblePositions) {
       const route = routes.find((r) => routeCodesMatch(r.code, pos.routeCode));
@@ -555,135 +845,358 @@ export function AddisMap({
         (rcUpper.startsWith('SH') ? '#E11D48' : rcUpper.startsWith('V-') ? '#059669' : '#1779C2');
       const shortCode = route?.routeNumber ?? (pos.routeCode ?? '').replace(/^(AB|SH)/i, '');
       const isSelected = selectedBusId === pos.busId;
-      const existing = busAnimMapRef.current.get(pos.busId);
+      const routeKey = `${pos.routeCode}:${pos.direction}`;
+      const fixKey = `${pos.updatedAt}|${pos.lat.toFixed(6)}|${pos.lng.toFixed(6)}`;
 
-      const derivedHeading =
-        pos.headingDeg ??
-        (existing
-          ? bearingDegrees(
-              { lat: existing.currentLat, lng: existing.currentLng },
-              { lat: pos.lat, lng: pos.lng },
-            )
-          : 0);
+      let entry = busRenderMapRef.current.get(pos.busId);
+      const polyIdx = getPolylineIndexFor(pos.routeCode, pos.direction);
 
-      const visualSig = `${shortCode}|${pos.source}|${pos.isSimulated}|${isSelected}|${Math.round(derivedHeading / 12)}`;
+      if (!entry) {
+        const el = document.createElement('div');
+        el.className = 'vt-bus-marker';
+        el.innerHTML = createBusMarkerHtml(
+          pos,
+          operatorColor,
+          shortCode,
+          pos.headingDeg ?? 0,
+          isSelected,
+        );
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([pos.lng, pos.lat])
+          .addTo(map);
+        marker.getElement().style.zIndex = isSelected ? '30' : pos.isSimulated ? '10' : '20';
 
-      if (!existing) {
-        const icon = L.divIcon({
-          className: 'vt-bus-marker',
-          iconSize: [54, 38],
-          iconAnchor: [27, 19],
-          html: createBusIconHtml(pos, operatorColor, shortCode, derivedHeading, isSelected),
-        });
-        const marker = L.marker([pos.lat, pos.lng], {
-          icon,
-          zIndexOffset: isSelected ? 1000 : pos.isSimulated ? 300 : 700,
-        });
-        marker.on('click', () => {
-          callbacksRef.current.onSelectBus?.(pos);
-        });
-        marker.addTo(group);
+        const tracker = polyIdx
+          ? new YangoVehicleTracker(polyIdx, {
+              playbackDelayMs: pos.isSimulated ? 2100 : 3500,
+              offRouteThresholdM: 90,
+              maxBackwardToleranceM: 25,
+              maxDeadReckonSec: 5,
+              maxPlausibleSpeedMps: pos.isSimulated ? 85 : 28,
+            })
+          : null;
 
-        busAnimMapRef.current.set(pos.busId, {
+        if (tracker) {
+          tracker.pushGpsFix({
+            lat: pos.lat,
+            lon: pos.lng,
+            speedKmh: (pos.smoothedSpeedMps || pos.speedMps || 6) * 3.6,
+            headingDeg: pos.headingDeg ?? undefined,
+            timestampMs: nowMs,
+          });
+        }
+
+        entry = {
+          busId: pos.busId,
           marker,
-          prevLat: pos.lat,
-          prevLng: pos.lng,
-          currentLat: pos.lat,
-          currentLng: pos.lng,
-          targetLat: pos.lat,
-          targetLng: pos.lng,
-          prevHeading: derivedHeading,
-          currentHeading: derivedHeading,
-          targetHeading: derivedHeading,
-          startTime: now,
-          durationMs: 2000,
-          visualSig,
+          tracker,
+          routeKey,
+          lastFixKey: fixKey,
+          latestPos: pos,
+          fallbackLat: pos.lat,
+          fallbackLng: pos.lng,
+          fallbackHeading: pos.headingDeg ?? 0,
+          visualSig: `${shortCode}|${pos.source}|${pos.isSimulated}|${isSelected}`,
+        };
+
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const cur = busRenderMapRef.current.get(pos.busId)?.latestPos ?? pos;
+          callbacksRef.current.onSelectBus?.(cur);
         });
+
+        busRenderMapRef.current.set(pos.busId, entry);
       } else {
-        const jumpedFar =
-          haversineMeters(
-            { lat: existing.currentLat, lng: existing.currentLng },
-            { lat: pos.lat, lng: pos.lng },
-          ) > 650;
+        entry.latestPos = pos;
+        entry.marker.getElement().style.zIndex = isSelected ? '30' : pos.isSimulated ? '10' : '20';
 
-        existing.prevLat = jumpedFar ? pos.lat : existing.currentLat;
-        existing.prevLng = jumpedFar ? pos.lng : existing.currentLng;
-        existing.targetLat = pos.lat;
-        existing.targetLng = pos.lng;
-        existing.prevHeading = existing.currentHeading;
-        existing.targetHeading = derivedHeading;
-        existing.startTime = now;
-        existing.durationMs = jumpedFar ? 1 : 2000;
+        if (entry.routeKey !== routeKey && polyIdx) {
+          entry.routeKey = routeKey;
+          entry.tracker = new YangoVehicleTracker(polyIdx, {
+            playbackDelayMs: pos.isSimulated ? 2100 : 3500,
+            offRouteThresholdM: 90,
+            maxBackwardToleranceM: 25,
+            maxDeadReckonSec: 5,
+            maxPlausibleSpeedMps: pos.isSimulated ? 85 : 28,
+          });
+        }
 
-        existing.marker.off('click');
-        existing.marker.on('click', () => {
-          callbacksRef.current.onSelectBus?.(pos);
-        });
-        existing.marker.setZIndexOffset(isSelected ? 1000 : pos.isSimulated ? 300 : 700);
+        if (entry.lastFixKey !== fixKey) {
+          entry.lastFixKey = fixKey;
+          entry.fallbackLat = pos.lat;
+          entry.fallbackLng = pos.lng;
+          entry.fallbackHeading = pos.headingDeg ?? entry.fallbackHeading;
 
-        if (existing.visualSig !== visualSig) {
-          existing.visualSig = visualSig;
-          existing.marker.setIcon(
-            L.divIcon({
-              className: 'vt-bus-marker',
-              iconSize: [54, 38],
-              iconAnchor: [27, 19],
-              html: createBusIconHtml(pos, operatorColor, shortCode, derivedHeading, isSelected),
-            }),
+          entry.tracker?.pushGpsFix({
+            lat: pos.lat,
+            lon: pos.lng,
+            speedKmh: (pos.smoothedSpeedMps || pos.speedMps || 6) * 3.6,
+            headingDeg: pos.headingDeg ?? undefined,
+            timestampMs: nowMs,
+          });
+        }
+
+        const nextSig = `${shortCode}|${pos.source}|${pos.isSimulated}|${isSelected}`;
+        if (entry.visualSig !== nextSig) {
+          entry.visualSig = nextSig;
+          entry.marker.getElement().innerHTML = createBusMarkerHtml(
+            pos,
+            operatorColor,
+            shortCode,
+            pos.headingDeg ?? 0,
+            isSelected,
           );
         }
       }
     }
-  }, [positions, routes, selectedRoute, selectedItinerary, selectedBusId]);
+  }, [positions, routes, selectedRoute, selectedItinerary, selectedBusId, getPolylineIndexFor]);
 
-  // 60fps requestAnimationFrame Loop
+  // Road-Lock Verification Demo Driver (+/-15m noisy GPS every 4s)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!simulatingDrive || !map) {
+      simMarkerRef.current?.remove();
+      simMarkerRef.current = null;
+      simTrackerRef.current = null;
+      setSimPose(null);
+      if (!showRawGpsRef.current && map?.isStyleLoaded()) {
+        setGeoJsonSourceData(map, SRC_RAW_GPS, emptyFeatureCollection());
+      }
+      return;
+    }
+
+    const tracker = new YangoVehicleTracker(demoPolyline, {
+      playbackDelayMs: 3500,
+      offRouteThresholdM: 85,
+      maxBackwardToleranceM: 25,
+      maxDeadReckonSec: 5,
+    });
+    const startSample = demoPolyline.sampleAtDistance(0, 15);
+    tracker.pushGpsFix({
+      lon: startSample.coord[0],
+      lat: startSample.coord[1],
+      speedKmh: 28,
+      timestampMs: Date.now() - 4000,
+    });
+    simTrackerRef.current = tracker;
+    rawGpsPointsRef.current = [];
+
+    const el = createDirectionalPuckElement('Y-56', '#111318');
+    const simMarker = new maplibregl.Marker({
+      element: el,
+      rotationAlignment: 'map',
+      pitchAlignment: 'map',
+    })
+      .setLngLat(startSample.coord)
+      .addTo(map);
+    simMarker.getElement().style.zIndex = '40';
+    simMarkerRef.current = simMarker;
+
+    let simDistM = 0;
+    let stepIdx = 0;
+
+    const emitNoisyFix = () => {
+      simDistM = (simDistM + 68) % Math.max(100, demoPolyline.totalLengthM);
+      const { coord, bearingDeg } = demoPolyline.sampleAtDistance(simDistM, 15);
+      const sign = stepIdx % 2 === 0 ? 1 : -1;
+      const lateralM = sign * (12 + (stepIdx % 4)); // +/-12..15m noisy drift
+      stepIdx += 1;
+
+      const noisy = perturbCoordinateMeters(coord[0], coord[1], bearingDeg, lateralM);
+      const sample = tracker.pushGpsFix({
+        lon: noisy.lon,
+        lat: noisy.lat,
+        speedKmh: 31,
+        timestampMs: Date.now(),
+      });
+
+      rawGpsPointsRef.current = [
+        ...rawGpsPointsRef.current.slice(-14),
+        { lon: noisy.lon, lat: noisy.lat, errM: Math.round(sample.lateralErrorM) },
+      ];
+
+      if (showRawGpsRef.current && map.isStyleLoaded()) {
+        setGeoJsonSourceData(map, SRC_RAW_GPS, {
+          type: 'FeatureCollection',
+          features: rawGpsPointsRef.current.map((pt, i) => ({
+            type: 'Feature',
+            properties: { errM: pt.errM, idx: i },
+            geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] },
+          })),
+        });
+      }
+    };
+
+    if (!selectedRoute) {
+      const full = lineFeatureCollection(demoCorridorCoords);
+      overlaySnapshotRef.current.casing = full;
+      overlaySnapshotRef.current.remaining = full;
+      overlaySnapshotRef.current.routeColor = '#0EA5E9';
+      if (map.isStyleLoaded()) {
+        ensureAllOverlayLayers(map);
+        setGeoJsonSourceData(map, SRC_ROUTE_CASING, full);
+        setGeoJsonSourceData(map, SRC_ROUTE_REMAINING, full);
+      }
+    }
+
+    map.easeTo({ center: startSample.coord, zoom: Math.max(map.getZoom(), 14.2), duration: 500 });
+    emitNoisyFix();
+    const timer = setInterval(emitNoisyFix, 4000);
+
+    return () => {
+      clearInterval(timer);
+      simMarker.remove();
+    };
+  }, [simulatingDrive, demoPolyline, demoCorridorCoords, selectedRoute, ensureAllOverlayLayers]);
+
+  // Toggle raw red noisy GPS fixes on GeoJSON layer cleanly
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+
+    if (!showRawGps) {
+      setGeoJsonSourceData(map, SRC_RAW_GPS, emptyFeatureCollection());
+      return;
+    }
+
+    if (rawGpsPointsRef.current.length > 0) {
+      setGeoJsonSourceData(map, SRC_RAW_GPS, {
+        type: 'FeatureCollection',
+        features: rawGpsPointsRef.current.map((pt, i) => ({
+          type: 'Feature',
+          properties: { errM: pt.errM, idx: i },
+          geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] },
+        })),
+      });
+    } else {
+      // Plot live buses' raw incoming coordinates as red dots when demo drive isn't active
+      const liveDots: GeoJSON.Feature[] = [];
+      for (const st of busRenderMapRef.current.values()) {
+        liveDots.push({
+          type: 'Feature',
+          properties: { busId: st.busId },
+          geometry: { type: 'Point', coordinates: [st.latestPos.lng, st.latestPos.lat] },
+        });
+      }
+      setGeoJsonSourceData(map, SRC_RAW_GPS, { type: 'FeatureCollection', features: liveDots });
+    }
+  }, [showRawGps, positions]);
+
+  // 60fps requestAnimationFrame polyline-locked animation loop (all live buses + demo puck)
   useEffect(() => {
     let rafId = 0;
-    const step = (now: number) => {
-      for (const anim of busAnimMapRef.current.values()) {
-        const rawT = (now - anim.startTime) / anim.durationMs;
-        const t = Math.min(1, Math.max(0, rawT));
-        const lat = anim.prevLat + (anim.targetLat - anim.prevLat) * t;
-        const lng = anim.prevLng + (anim.targetLng - anim.prevLng) * t;
-        anim.currentLat = lat;
-        anim.currentLng = lng;
-        anim.currentHeading = interpolateAngle(anim.prevHeading, anim.targetHeading, t);
-        anim.marker.setLatLng([lat, lng]);
+    let lastHudSync = 0;
+    let lastPolySync = 0;
+
+    const frame = () => {
+      const nowMs = Date.now();
+      const map = mapRef.current;
+
+      for (const entry of busRenderMapRef.current.values()) {
+        if (entry.tracker) {
+          const pose = entry.tracker.getPoseAt(nowMs);
+          if (pose) {
+            entry.marker.setLngLat([pose.lon, pose.lat]);
+            const arrow = entry.marker.getElement().querySelector<HTMLElement>('[data-vt-arrow="1"]');
+            if (arrow) {
+              arrow.style.transform = `rotate(${Math.round(pose.bearingDeg)}deg)`;
+            }
+            continue;
+          }
+        }
+        entry.marker.setLngLat([entry.fallbackLng, entry.fallbackLat]);
       }
-      rafId = requestAnimationFrame(step);
+
+      if (simulatingDriveRef.current && simTrackerRef.current && simMarkerRef.current) {
+        const pose = simTrackerRef.current.getPoseAt(nowMs);
+        if (pose) {
+          simMarkerRef.current.setLngLat([pose.lon, pose.lat]);
+          simMarkerRef.current.setRotation(pose.bearingDeg);
+
+          if (map && map.isStyleLoaded() && nowMs - lastPolySync > 120) {
+            lastPolySync = nowMs;
+            const sliced = simTrackerRef.current.polyline.sliceAtDistance(pose.distAlongRouteM);
+            const completedFc = lineFeatureCollection(sliced.completed);
+            const remainingFc = lineFeatureCollection(sliced.remaining);
+            overlaySnapshotRef.current.completed = completedFc;
+            overlaySnapshotRef.current.remaining = remainingFc;
+            setGeoJsonSourceData(map, SRC_ROUTE_COMPLETED, completedFc);
+            setGeoJsonSourceData(map, SRC_ROUTE_REMAINING, remainingFc);
+
+            if (followSimBusRef.current) {
+              map.easeTo({ center: [pose.lon, pose.lat], duration: 110 });
+            }
+          }
+
+          if (nowMs - lastHudSync > 250) {
+            lastHudSync = nowMs;
+            setSimPose(pose);
+          }
+        }
+      }
+
+      rafId = requestAnimationFrame(frame);
     };
-    rafId = requestAnimationFrame(step);
+
+    rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
   }, []);
 
   const handleResetView = () => {
-    mapRef.current?.setView(ADDIS_CENTER, 13, { animate: true });
+    mapRef.current?.easeTo({
+      center: [ADDIS_CENTER[1], ADDIS_CENTER[0]],
+      zoom: 12.8,
+      pitch: 42,
+      bearing: 0,
+      duration: 500,
+    });
   };
 
   return (
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full z-0" />
 
-      {/* Crisp Floating Cartographic Controls (Bottom-Right on Desktop, below zoom on Mobile) */}
-      <div className="pointer-events-auto absolute right-2.5 top-[148px] md:top-auto md:bottom-6 z-[450] flex flex-col items-end gap-2">
-        {/* Street / Satellite Switcher */}
-        <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-white/95 backdrop-blur-xs p-1 shadow-md">
+      {/* Crisp Floating Cartographic Controls (Right side; zero API key OpenFreeMap + Esri Satellite) */}
+      <div className="pointer-events-auto absolute right-2.5 top-[148px] md:top-auto md:bottom-8 z-[450] flex flex-col items-end gap-2">
+        <div className="inline-flex flex-wrap justify-end rounded-xl border border-[#E5E7EB] bg-white/95 backdrop-blur-xs p-1 shadow-md gap-0.5">
           <button
             type="button"
-            onClick={() => setLayerStyle('street')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
-              layerStyle === 'street'
-                ? 'bg-[#111318] text-white'
+            onClick={() => setLayerStyle('liberty')}
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+              layerStyle === 'liberty'
+                ? 'bg-[#111318] text-[#F5B800]'
                 : 'text-[#5C6472] hover:text-[#111318]'
             }`}
           >
             <Compass className="h-3.5 w-3.5" />
-            Street
+            Street 3D
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayerStyle('bright')}
+            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+              layerStyle === 'bright'
+                ? 'bg-[#111318] text-white'
+                : 'text-[#5C6472] hover:text-[#111318]'
+            }`}
+          >
+            Light
+          </button>
+          <button
+            type="button"
+            onClick={() => setLayerStyle('dark')}
+            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
+              layerStyle === 'dark'
+                ? 'bg-[#111318] text-white'
+                : 'text-[#5C6472] hover:text-[#111318]'
+            }`}
+          >
+            Night
           </button>
           <button
             type="button"
             onClick={() => setLayerStyle('satellite')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
               layerStyle === 'satellite'
                 ? 'bg-[#111318] text-white'
                 : 'text-[#5C6472] hover:text-[#111318]'
@@ -694,7 +1207,20 @@ export function AddisMap({
           </button>
         </div>
 
-        <div className="flex gap-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setRoadLockLabOpen((v) => !v)}
+            title="Inspect raw noisy GPS vs. Yango road-locked curve interpolation"
+            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-bold shadow-md transition-colors ${
+              roadLockLabOpen || simulatingDrive || showRawGps
+                ? 'border-[#111318] bg-[#111318] text-[#F5B800]'
+                : 'border-[#E5E7EB] bg-white/95 text-[#111318] hover:bg-[#F6F7F9]'
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Road-Lock Lab</span>
+          </button>
           {onRequestLocate && (
             <button
               type="button"
@@ -715,6 +1241,80 @@ export function AddisMap({
           </button>
         </div>
       </div>
+
+      {/* Collapsible Yango Road-Lock Verification Strip */}
+      {roadLockLabOpen && (
+        <div
+          className={`pointer-events-auto absolute z-[450] left-2.5 right-2.5 sm:right-auto bottom-[225px] md:bottom-6 ${
+            hasLeftRailOffset ? 'md:left-[416px]' : 'md:left-4'
+          } max-w-[430px] rounded-2xl border border-[#E5E7EB] bg-white/95 p-3 shadow-xl backdrop-blur-xs space-y-2`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#111318]">
+              Yango 60fps Polyline Tracker Lab
+            </span>
+            <button
+              type="button"
+              onClick={() => setFollowSimBus((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
+                followSimBus
+                  ? 'border-[#111318] bg-[#111318] text-white'
+                  : 'border-[#E5E7EB] bg-white text-[#5C6472]'
+              }`}
+            >
+              <Navigation className="h-3 w-3" />
+              Follow Bus
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setShowRawGps((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                showRawGps
+                  ? 'border-rose-300 bg-rose-50 text-rose-800'
+                  : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#111318]'
+              }`}
+            >
+              <Radio className="h-3.5 w-3.5" />
+              Show Raw Noisy GPS
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!simulatingDrive) setShowRawGps(true);
+                setSimulatingDrive((v) => !v);
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition-colors ${
+                simulatingDrive
+                  ? 'bg-rose-600 text-white hover:bg-rose-700'
+                  : 'bg-[#F5B800] text-[#111318] hover:bg-[#E5AC00]'
+              }`}
+            >
+              {simulatingDrive ? (
+                <Square className="h-3 w-3" />
+              ) : (
+                <Play className="h-3 w-3" />
+              )}
+              {simulatingDrive ? 'Stop Noisy Drive' : 'Start Simulated Noisy Drive'}
+            </button>
+          </div>
+
+          {simPose && (
+            <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[#5C6472] pt-0.5">
+              <span>{simPose.speedKmh.toFixed(1)} km/h</span>
+              <span>·</span>
+              <span>drift snapped: {simPose.lateralErrorM.toFixed(1)}m</span>
+              <span>·</span>
+              <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 font-bold text-[#111318]">
+                {simPose.mode}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
