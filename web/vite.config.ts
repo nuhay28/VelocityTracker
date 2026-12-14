@@ -24,6 +24,8 @@ export default defineConfig({
       '/auth': { target: backendUrl, changeOrigin: true },
       '/users': { target: backendUrl, changeOrigin: true },
       '/routes': { target: backendUrl, changeOrigin: true },
+      '/graph': { target: backendUrl, changeOrigin: true },
+      '/ml': { target: backendUrl, changeOrigin: true },
       '/buses': { target: backendUrl, changeOrigin: true },
       '/tracking': { target: backendUrl, changeOrigin: true },
       '/reports': { target: backendUrl, changeOrigin: true },

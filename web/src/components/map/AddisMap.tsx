@@ -282,7 +282,7 @@ export function AddisMap({
     }
   }, [layerStyle]);
 
-  // Render 41 Curated Addis Terminals (zoom-aware density)
+  // Render 42 Curated Addis Terminals (zoom-aware density)
   useEffect(() => {
     const group = terminalLayerRef.current;
     if (!group) return;
@@ -320,8 +320,15 @@ export function AddisMap({
       marker.on('click', () => {
         callbacksRef.current.onSelectTerminal?.(term);
       });
+      const plusCodePill = term.plusCode
+        ? ` <span style="font-family:'JetBrains Mono',monospace;font-size:10px;background:#F4F5F7;border:1px solid #E5E7EB;border-radius:4px;padding:0 4px;color:#111318;">${term.plusCode}</span>`
+        : '';
+      const roleLine = term.networkRole ?? term.landmarkHint;
       marker.bindTooltip(
-        `<div style="font-size:11px;"><strong>${term.name}</strong>${term.nameAm ? ` <span style="color:#5C6472;">(${term.nameAm})</span>` : ''}<br/>${term.routeCount} bus routes · ${term.landmarkHint}</div>`,
+        `<div style="font-size:11px;max-width:255px;white-space:normal;">
+          <div><strong>${term.name}</strong>${term.nameAm ? ` <span style="color:#5C6472;">(${term.nameAm})</span>` : ''}${plusCodePill}</div>
+          <div style="color:#5C6472;margin-top:2px;">${term.routeCount} bus routes · ${roleLine}</div>
+        </div>`,
         { direction: 'top', offset: [0, -8] },
       );
       marker.addTo(group);

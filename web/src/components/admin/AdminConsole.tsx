@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertOctagon,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronRight,
   Cpu,
+  GitBranch,
   Image as ImageIcon,
   Map as MapIcon,
   Plus,
@@ -25,6 +26,7 @@ import { formatAgeMs } from '../../lib/geo';
 import type { VelocitySocketClient } from '../../lib/socket';
 import { DEVIATION_META, FAILOVER_REASON_LABEL } from '../../lib/telemetryMeta';
 import type {
+  AddisRawStop,
   AddisTerminal,
   Bus,
   BusDirection,
@@ -39,10 +41,12 @@ import type {
 } from '../../types/transit';
 import { HealthBadge, TelemetryBadge } from '../common/BrandMark';
 import { AddisMap } from '../map/AddisMap';
+import { MlGraphPanel } from './MlGraphPanel';
 
 interface AdminConsoleProps {
   routes: BusRoute[];
   terminals: AddisTerminal[];
+  allStops: AddisRawStop[];
   buses: Bus[];
   positions: BusPosition[];
   socketClient: VelocitySocketClient;
@@ -51,12 +55,13 @@ interface AdminConsoleProps {
   onRefreshData: () => Promise<void>;
 }
 
-type AdminTab = 'monitor' | 'fleet' | 'reports';
+type AdminTab = 'monitor' | 'fleet' | 'reports' | 'ml-graph';
 type MatrixFilter = 'all' | 'live' | 'failover' | 'simulated' | 'attention';
 
 export function AdminConsole({
   routes,
   terminals,
+  allStops,
   buses,
   positions,
   socketClient,
@@ -92,6 +97,11 @@ export function AdminConsole({
   const [adminActionMsg, setAdminActionMsg] = useState<string | null>(null);
   const [adminErrorMsg, setAdminErrorMsg] = useState<string | null>(null);
 
+  const fallbackRef = useRef({ buses, positions, routes });
+  useEffect(() => {
+    fallbackRef.current = { buses, positions, routes };
+  }, [buses, positions, routes]);
+
   useEffect(() => {
     if (liveFleetSnapshot) {
       setSnapshot(liveFleetSnapshot);
@@ -110,11 +120,12 @@ export function AdminConsole({
       const data = await api.getAdminFleetHealth();
       setSnapshot(data);
     } catch {
+      const { buses: curBuses, positions: curPositions, routes: curRoutes } = fallbackRef.current;
       // Fallback synthesis from live positions if backend endpoint is not active yet
-      const posByBus = new Map(positions.map((p) => [p.busId, p]));
-      const synthBuses: FleetBusHealth[] = buses.map((b) => {
+      const posByBus = new Map(curPositions.map((p) => [p.busId, p]));
+      const synthBuses: FleetBusHealth[] = curBuses.map((b) => {
         const p = posByBus.get(b.id);
-        const r = routes.find((rt) => rt.id === b.routeId);
+        const r = curRoutes.find((rt) => rt.id === b.routeId);
         return {
           busId: b.id,
           plateNumber: b.plateNumber,
@@ -170,7 +181,7 @@ export function AdminConsole({
     } finally {
       setLoadingHealth(false);
     }
-  }, [buses, positions, routes]);
+  }, []);
 
   const loadUsersAndReports = useCallback(async () => {
     try {
@@ -362,43 +373,55 @@ export function AdminConsole({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1">
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto gap-1 sm:gap-0 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1">
               <button
                 type="button"
                 onClick={() => setTab('monitor')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'monitor'
                     ? 'bg-white text-[#111318] shadow-xs'
                     : 'text-[#5C6472] hover:text-[#111318]'
                 }`}
               >
-                <Activity className="h-3.5 w-3.5" />
+                <Activity className="h-3.5 w-3.5 shrink-0" />
                 Live Connection Matrix
               </button>
               <button
                 type="button"
                 onClick={() => setTab('fleet')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'fleet'
                     ? 'bg-white text-[#111318] shadow-xs'
                     : 'text-[#5C6472] hover:text-[#111318]'
                 }`}
               >
-                <Users className="h-3.5 w-3.5" />
+                <Users className="h-3.5 w-3.5 shrink-0" />
                 Crew &amp; Devices
               </button>
               <button
                 type="button"
                 onClick={() => setTab('reports')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'reports'
                     ? 'bg-white text-[#111318] shadow-xs'
                     : 'text-[#5C6472] hover:text-[#111318]'
                 }`}
               >
-                <AlertOctagon className="h-3.5 w-3.5" />
+                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
                 Reports ({reports.filter((r) => r.status !== 'resolved').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('ml-graph')}
+                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+                  tab === 'ml-graph'
+                    ? 'bg-white text-[#111318] shadow-xs'
+                    : 'text-[#5C6472] hover:text-[#111318]'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5 shrink-0" />
+                ML &amp; Graph
               </button>
             </div>
 
@@ -1146,6 +1169,16 @@ export function AdminConsole({
               </div>
             )}
           </div>
+        )}
+
+        {/* TAB 4: ML ETA INTELLIGENCE & SHARED CANONICAL ROUTE COMPOSER */}
+        {tab === 'ml-graph' && (
+          <MlGraphPanel
+            allStops={allStops}
+            terminals={terminals}
+            routes={routes}
+            onRefreshData={onRefreshData}
+          />
         )}
       </div>
 

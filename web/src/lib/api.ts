@@ -7,8 +7,18 @@ import type {
   Bus,
   BusDirection,
   BusPosition,
+  ComposeRoutePayload,
+  ComposeRouteResponse,
+  CongestionLevel,
+  CorridorSegmentSummary,
   CrowdLevel,
   FleetHealthSnapshot,
+  GraphStatsResponse,
+  MlHeatmapResponse,
+  MlHeatmapSlot,
+  MlModelRun,
+  MlPeakVsMiddaySample,
+  MlStatusResponse,
   NearestBusResponse,
   PublicUser,
   RawApiRoute,
@@ -427,4 +437,319 @@ export const api = {
       body: JSON.stringify({ status }),
     });
   },
+
+  async getGraphStats(): Promise<GraphStatsResponse> {
+    const raw = await request<Record<string, unknown>>('/graph/stats');
+    const topRaw = Array.isArray(raw.topSharedSegments) ? raw.topSharedSegments : [];
+    return {
+      totalStops: readNum(raw, ['totalStops', 'stopsCount'], 0),
+      totalSegments: readNum(raw, ['totalSegments', 'segmentsCount'], 0),
+      sharedMultiRouteSegments: readNum(
+        raw,
+        ['sharedMultiRouteSegments', 'sharedSegmentsCount'],
+        topRaw.length,
+      ),
+      topSharedSegments: topRaw.map((item) => normalizeSegment(item as Record<string, unknown>)),
+    };
+  },
+
+  async getGraphSegments(): Promise<CorridorSegmentSummary[]> {
+    const raw = await request<
+      Array<Record<string, unknown>> | { segments?: Array<Record<string, unknown>> }
+    >('/graph/segments?limit=250');
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw.segments) ? raw.segments : [];
+    return list.map(normalizeSegment);
+  },
+
+  async composeRoute(payload: ComposeRoutePayload): Promise<ComposeRouteResponse> {
+    const bodyPayload: ComposeRoutePayload = {
+      code: payload.code,
+      name: payload.name,
+      orderedStopIds: payload.orderedStopIds,
+      ...(payload.operator ? { operator: payload.operator } : {}),
+      ...(payload.headwayMinutes !== undefined ? { headwayMinutes: payload.headwayMinutes } : {}),
+      ...(payload.color ? { color: payload.color } : {}),
+    };
+    const raw = await request<Record<string, unknown>>('/routes/compose', {
+      method: 'POST',
+      body: JSON.stringify(bodyPayload),
+    });
+    const segsRaw = Array.isArray(raw.segments) ? raw.segments : [];
+    return {
+      route: raw.route as RawApiRoute,
+      reusedSegmentsCount: readNum(raw, ['reusedSegmentsCount'], 0),
+      newSegmentsCount: readNum(raw, ['newSegmentsCount'], 0),
+      segments: segsRaw.map((item) => normalizeSegment(item as Record<string, unknown>)),
+    };
+  },
+
+  async getMlStatus(): Promise<MlStatusResponse> {
+    const raw = await request<Record<string, unknown>>('/ml/status');
+    return normalizeMlStatus(raw);
+  },
+
+  predictRouteEta(payload: {
+    routeCode: string;
+    direction: 'outbound' | 'inbound';
+    fromStopId?: string;
+  }): Promise<{
+    routeCode: string;
+    totalEtaSeconds: number;
+    totalEtaMinutes: number;
+    stops: Array<{
+      stopId: string;
+      stopName: string;
+      cumulativeEtaMinutes: number;
+      cumulativeEtaSeconds: number;
+      modelUsed: 'ml' | 'ewma' | 'kinematic';
+    }>;
+  }> {
+    return request('/ml/predict-route-eta', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async getMlHeatmap(segmentId: string): Promise<MlHeatmapResponse> {
+    const raw = await request<Record<string, unknown>>(
+      `/ml/heatmap/${encodeURIComponent(segmentId)}`,
+    );
+    return normalizeMlHeatmap(raw, segmentId);
+  },
+
+  async retrainMl(): Promise<MlStatusResponse | null> {
+    const raw = await request<Record<string, unknown>>('/ml/retrain', { method: 'POST' });
+    if (raw && ('model' in raw || 'observationCount' in raw)) {
+      return normalizeMlStatus(raw);
+    }
+    if (raw && typeof raw.status === 'object' && raw.status !== null) {
+      return normalizeMlStatus(raw.status as Record<string, unknown>);
+    }
+    return null;
+  },
+
+  async replayMlWeek(): Promise<{ status: MlStatusResponse | null; message?: string }> {
+    const raw = await request<Record<string, unknown>>('/ml/replay-week', { method: 'POST' });
+    const msg = typeof raw?.message === 'string' ? raw.message : undefined;
+    if (raw && ('model' in raw || 'observationCount' in raw)) {
+      return { status: normalizeMlStatus(raw), message: msg };
+    }
+    if (raw && typeof raw.status === 'object' && raw.status !== null) {
+      return { status: normalizeMlStatus(raw.status as Record<string, unknown>), message: msg };
+    }
+    return { status: null, message: msg };
+  },
 };
+
+function readNum(obj: Record<string, unknown> | null | undefined, keys: string[], fallback = 0): number {
+  if (!obj) return fallback;
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return fallback;
+}
+
+function readStr(obj: Record<string, unknown> | null | undefined, keys: string[], fallback = ''): string {
+  if (!obj) return fallback;
+  for (const k of keys) {
+    const v = obj[k];
+    if (typeof v === 'string' && v.length > 0) return v;
+  }
+  return fallback;
+}
+
+function normalizeSegment(raw: Record<string, unknown>): CorridorSegmentSummary {
+  const sharedByRoutesCodes = Array.isArray(raw.sharedByRoutes)
+    ? Array.from(
+        new Set(
+          raw.sharedByRoutes
+            .map((entry) =>
+              entry && typeof entry === 'object'
+                ? (entry as Record<string, unknown>).routeCode
+                : undefined,
+            )
+            .filter((c): c is string => typeof c === 'string' && c.length > 0),
+        ),
+      )
+    : [];
+
+  const routeCodesRaw =
+    sharedByRoutesCodes.length > 0
+      ? sharedByRoutesCodes
+      : Array.isArray(raw.routeCodes)
+        ? raw.routeCodes.filter((c): c is string => typeof c === 'string')
+        : Array.isArray(raw.routes)
+          ? raw.routes.filter((c): c is string => typeof c === 'string')
+          : [];
+  const routeCount = readNum(raw, ['routeCount', 'sharedRouteCount'], routeCodesRaw.length || 1);
+  return {
+    id: readStr(raw, ['id', 'segmentId'], ''),
+    fromStopId: readStr(raw, ['fromStopId', 'fromId'], ''),
+    fromStopName: readStr(raw, ['fromStopName', 'fromName', 'fromStop'], 'Origin Stop'),
+    toStopId: readStr(raw, ['toStopId', 'toId'], ''),
+    toStopName: readStr(raw, ['toStopName', 'toName', 'toStop'], 'Next Stop'),
+    distanceMeters: readNum(raw, ['distanceMeters', 'lengthMeters'], 0),
+    routeCount,
+    routeCodes: routeCodesRaw,
+    ewmaDurationSeconds:
+      typeof raw.ewmaDurationSeconds === 'number' ? raw.ewmaDurationSeconds : undefined,
+    mlDurationSeconds:
+      typeof raw.mlDurationSeconds === 'number' ? raw.mlDurationSeconds : undefined,
+    observationCount:
+      typeof raw.observationCount === 'number' ? raw.observationCount : undefined,
+  };
+}
+
+function normalizeMlRun(raw: Record<string, unknown>, defaultPromoted = false): MlModelRun {
+  const validation =
+    raw.validation && typeof raw.validation === 'object'
+      ? (raw.validation as Record<string, unknown>)
+      : null;
+
+  const promoted =
+    typeof raw.promoted === 'boolean'
+      ? raw.promoted
+      : raw.status === 'promoted' || raw.status === 'PROMOTED'
+        ? true
+        : defaultPromoted;
+
+  const version =
+    typeof raw.version === 'number' && Number.isFinite(raw.version)
+      ? `v${raw.version}`
+      : readStr(raw, ['version', 'modelVersion', 'id'], 'v1');
+
+  const trainSamples = typeof raw.trainSamples === 'number' ? raw.trainSamples : 0;
+  const validationSamples = typeof raw.validationSamples === 'number' ? raw.validationSamples : 0;
+  const sampleCount =
+    typeof raw.sampleCount === 'number'
+      ? raw.sampleCount
+      : trainSamples + validationSamples > 0
+        ? trainSamples + validationSamples
+        : undefined;
+
+  return {
+    version,
+    maeSeconds: readNum(
+      validation ?? raw,
+      ['maeSec', 'maeSeconds', 'mae'],
+      readNum(raw, ['maeSeconds', 'maeSec', 'mae'], 0),
+    ),
+    rmseSeconds: readNum(
+      validation ?? raw,
+      ['rmseSec', 'rmseSeconds', 'rmse'],
+      readNum(raw, ['rmseSeconds', 'rmseSec', 'rmse'], 0),
+    ),
+    mapePct: readNum(
+      validation ?? raw,
+      ['mapePct', 'mapePercent', 'mape'],
+      readNum(raw, ['mapePct', 'mapePercent', 'mape'], 0),
+    ),
+    promoted,
+    trainedAt: readStr(raw, ['trainedAt', 'createdAt', 'timestamp'], new Date().toISOString()),
+    sampleCount,
+    notes:
+      typeof raw.notes === 'string'
+        ? raw.notes
+        : typeof raw.algorithm === 'string'
+          ? raw.algorithm
+          : undefined,
+  };
+}
+
+function normalizePeakVsMidday(
+  raw: Record<string, unknown> | null | undefined,
+): MlPeakVsMiddaySample | null {
+  if (!raw) return null;
+  const peakDurationSeconds = readNum(
+    raw,
+    ['peak0815Sec', 'peakDurationSeconds', 'morningDurationSeconds', 'peakSeconds'],
+    0,
+  );
+  const middayDurationSeconds = readNum(
+    raw,
+    ['midday1400Sec', 'middayDurationSeconds', 'offPeakDurationSeconds', 'middaySeconds'],
+    0,
+  );
+  const computedPct =
+    middayDurationSeconds > 0
+      ? Math.round(((peakDurationSeconds - middayDurationSeconds) / middayDurationSeconds) * 100)
+      : 0;
+  return {
+    segmentId: typeof raw.segmentId === 'string' ? raw.segmentId : undefined,
+    segmentLabel: typeof raw.segmentLabel === 'string' ? raw.segmentLabel : undefined,
+    fromStopName: typeof raw.fromStopName === 'string' ? raw.fromStopName : undefined,
+    toStopName: typeof raw.toStopName === 'string' ? raw.toStopName : undefined,
+    peakTimeLabel: readStr(raw, ['peakTimeLabel', 'peakWindow'], '08:15 AM Morning Rush'),
+    middayTimeLabel: readStr(raw, ['middayTimeLabel', 'middayWindow'], '14:00 PM Midday'),
+    peakDurationSeconds,
+    middayDurationSeconds,
+    slowerPct: readNum(raw, ['peakSlowdownPct', 'slowerPct', 'deltaPct', 'percentSlower'], computedPct),
+  };
+}
+
+function normalizeMlStatus(raw: Record<string, unknown>): MlStatusResponse {
+  const modelRaw =
+    raw.model && typeof raw.model === 'object' ? (raw.model as Record<string, unknown>) : null;
+  const historyRaw = Array.isArray(raw.history) ? raw.history : [];
+  const peakRaw =
+    raw.peakVsMiddaySample && typeof raw.peakVsMiddaySample === 'object'
+      ? (raw.peakVsMiddaySample as Record<string, unknown>)
+      : null;
+
+  return {
+    model: modelRaw ? normalizeMlRun(modelRaw, true) : null,
+    history: historyRaw.map((item) => normalizeMlRun(item as Record<string, unknown>, false)),
+    observationCount: readNum(raw, ['observationCount', 'observationsCount', 'totalObservations'], 0),
+    sharedSegmentsCount: readNum(raw, ['sharedSegmentsCount', 'sharedMultiRouteSegments'], 0),
+    peakVsMiddaySample: normalizePeakVsMidday(peakRaw),
+  };
+}
+
+function normalizeCongestion(val: unknown, ewma: number, ml: number): CongestionLevel {
+  if (val === 'free' || val === 'moderate' || val === 'heavy' || val === 'severe') return val;
+  if (val === 'peak') return 'severe';
+  if (ewma > 0 && ml / ewma >= 1.45) return 'severe';
+  if (ewma > 0 && ml / ewma >= 1.25) return 'heavy';
+  if (ewma > 0 && ml / ewma >= 1.05) return 'moderate';
+  return 'free';
+}
+
+function normalizeMlHeatmap(raw: Record<string, unknown>, segmentId: string): MlHeatmapResponse {
+  const segRaw =
+    raw.segment && typeof raw.segment === 'object'
+      ? (raw.segment as Record<string, unknown>)
+      : { id: segmentId };
+  const slotsRaw = Array.isArray(raw.slots24h) ? raw.slots24h : [];
+  const slots24h: MlHeatmapSlot[] = slotsRaw.map((s, idx) => {
+    const obj = s as Record<string, unknown>;
+    const hour = readNum(obj, ['hour'], idx);
+    const ewma = readNum(
+      obj,
+      ['ewmaTravelSec', 'ewmaSeconds', 'ewmaSec', 'ewma', 'baselineSeconds'],
+      0,
+    );
+    const ml = readNum(
+      obj,
+      ['mlPredictedSec', 'mlSeconds', 'mlSec', 'predictedSeconds', 'ml'],
+      ewma,
+    );
+    return {
+      hour,
+      label: readStr(obj, ['label', 'hourLabel'], `${String(hour).padStart(2, '0')}:00`),
+      ewmaSeconds: ewma,
+      mlSeconds: ml,
+      congestion: normalizeCongestion(obj.congestionLevel ?? obj.congestion ?? obj.level, ewma, ml),
+      observationCount:
+        typeof obj.sampleCount === 'number'
+          ? obj.sampleCount
+          : typeof obj.observationCount === 'number'
+            ? obj.observationCount
+            : undefined,
+    };
+  });
+  return {
+    segment: normalizeSegment(segRaw),
+    slots24h,
+  };
+}

@@ -207,7 +207,7 @@ export function AuthScreen({ onAuthenticated, onContinueAsGuest }: AuthScreenPro
               <div className="text-[11px] text-[#A3ABB8]">Bus Corridors</div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">
-              <div className="font-mono-tabular text-lg font-bold text-white">41</div>
+              <div className="font-mono-tabular text-lg font-bold text-white">42</div>
               <div className="text-[11px] text-[#A3ABB8]">Major Terminals</div>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/[0.04] p-3">

@@ -255,9 +255,25 @@ export function AssistantDrawer({
                           {b.plateNumber}
                         </span>
                         {b.source && <TelemetryBadge source={b.source} compact />}
+                        {b.etaModel === 'ml' && (
+                          <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-emerald-800">
+                            ML ETA
+                          </span>
+                        )}
+                        {b.etaModel === 'ewma' && (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-amber-800">
+                            EWMA
+                          </span>
+                        )}
                       </div>
                       <div className="font-mono-tabular font-bold text-[#0F9D58]">
-                        {formatEta(b.etaSeconds ?? b.etaMinutes * 60)} · {formatDistance(b.distanceMeters)}
+                        {formatEta(
+                          b.etaModel === 'ml'
+                            ? (b.mlEtaSeconds ??
+                              (b.mlEtaMinutes !== undefined ? b.mlEtaMinutes * 60 : b.etaSeconds))
+                            : (b.etaSeconds ?? b.etaMinutes * 60),
+                        )}{' '}
+                        · {formatDistance(b.distanceMeters)}
                       </div>
                     </div>
                   ))}

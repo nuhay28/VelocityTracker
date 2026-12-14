@@ -85,6 +85,9 @@ export interface AddisTerminal {
   id: string;
   name: string;
   nameAm?: string;
+  plusCode?: string;
+  googleHubName?: string;
+  networkRole?: string;
   aliases: string[];
   lat: number;
   lng: number;
@@ -209,6 +212,9 @@ export interface NearestBusItem {
   source: TelemetrySource;
   isSimulated: boolean;
   connectionHealth: ConnectionHealth;
+  mlEtaMinutes?: number;
+  mlEtaSeconds?: number;
+  etaModel?: 'ml' | 'ewma' | 'kinematic';
 }
 
 export interface NearestBusResponse {
@@ -436,6 +442,90 @@ export interface RawApiRoute {
           shape?: Array<[number, number]>;
         };
       };
+}
+
+export interface CorridorSegmentSummary {
+  id: string;
+  fromStopId: string;
+  fromStopName: string;
+  toStopId: string;
+  toStopName: string;
+  distanceMeters: number;
+  routeCount: number;
+  routeCodes: string[];
+  ewmaDurationSeconds?: number;
+  mlDurationSeconds?: number;
+  observationCount?: number;
+}
+
+export interface GraphStatsResponse {
+  totalStops: number;
+  totalSegments: number;
+  sharedMultiRouteSegments: number;
+  topSharedSegments: CorridorSegmentSummary[];
+}
+
+export interface ComposeRoutePayload {
+  code: string;
+  name: string;
+  operator?: BusOperator;
+  headwayMinutes?: number;
+  color?: string;
+  orderedStopIds: string[];
+}
+
+export interface ComposeRouteResponse {
+  route: RawApiRoute;
+  reusedSegmentsCount: number;
+  newSegmentsCount: number;
+  segments: CorridorSegmentSummary[];
+}
+
+export interface MlModelRun {
+  version: string;
+  maeSeconds: number;
+  rmseSeconds: number;
+  mapePct: number;
+  promoted: boolean;
+  trainedAt: string;
+  sampleCount?: number;
+  notes?: string;
+}
+
+export interface MlPeakVsMiddaySample {
+  segmentId?: string;
+  segmentLabel?: string;
+  fromStopName?: string;
+  toStopName?: string;
+  peakTimeLabel: string;
+  middayTimeLabel: string;
+  peakDurationSeconds: number;
+  middayDurationSeconds: number;
+  slowerPct: number;
+}
+
+export interface MlStatusResponse {
+  model: MlModelRun | null;
+  history: MlModelRun[];
+  observationCount: number;
+  sharedSegmentsCount: number;
+  peakVsMiddaySample: MlPeakVsMiddaySample | null;
+}
+
+export type CongestionLevel = 'free' | 'moderate' | 'heavy' | 'severe';
+
+export interface MlHeatmapSlot {
+  hour: number;
+  label: string;
+  ewmaSeconds: number;
+  mlSeconds: number;
+  congestion: CongestionLevel;
+  observationCount?: number;
+}
+
+export interface MlHeatmapResponse {
+  segment: CorridorSegmentSummary;
+  slots24h: MlHeatmapSlot[];
 }
 
 export interface ApiEnvelope<T> {

@@ -466,14 +466,20 @@ export function App() {
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#F4F5F7]">
       {/* Crisp Top App Bar */}
       <header className="z-[600] flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-3 sm:px-5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <BrandMark size={30} />
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
+          <span className="shrink-0">
+            <BrandMark size={30} />
+          </span>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="font-display text-sm font-extrabold tracking-tight text-[#111318]">
+              <span
+                className={`font-display text-sm font-extrabold tracking-tight text-[#111318] whitespace-nowrap ${
+                  canAccessCrew ? 'hidden sm:inline' : 'inline'
+                }`}
+              >
                 VelocityTrack
               </span>
-              <span className="hidden sm:inline-block rounded bg-[#F6F7F9] border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] font-bold text-[#5C6472]">
+              <span className="hidden md:inline-block rounded bg-[#F6F7F9] border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] font-bold text-[#5C6472]">
                 ADDIS ABABA
               </span>
             </div>
@@ -493,17 +499,17 @@ export function App() {
         </div>
 
         {/* Center Workspace Switcher (Role-Gated) */}
-        <nav className="flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1">
+        <nav className="flex items-center gap-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1 shrink-0">
           <button
             type="button"
             onClick={() => setActiveView('rider')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
               activeView === 'rider'
                 ? 'bg-[#111318] text-white'
                 : 'text-[#5C6472] hover:text-[#111318]'
             }`}
           >
-            <MapIcon className="h-3.5 w-3.5" />
+            <MapIcon className="h-3.5 w-3.5 shrink-0" />
             <span className="hidden sm:inline">Rider Map</span>
             <span className="sm:hidden">Map</span>
           </button>
@@ -512,13 +518,13 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveView('crew')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
                 activeView === 'crew'
                   ? 'bg-[#111318] text-[#F5B800]'
                   : 'text-[#5C6472] hover:text-[#111318]'
               }`}
             >
-              <BusIcon className="h-3.5 w-3.5" />
+              <BusIcon className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Crew Cockpit</span>
               <span className="sm:hidden">Crew</span>
             </button>
@@ -528,13 +534,13 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveView('admin')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
                 activeView === 'admin'
                   ? 'bg-[#111318] text-[#F5B800]'
                   : 'text-[#5C6472] hover:text-[#111318]'
               }`}
             >
-              <Shield className="h-3.5 w-3.5" />
+              <Shield className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Admin Monitor</span>
               <span className="sm:hidden">Admin</span>
             </button>
@@ -648,6 +654,7 @@ export function App() {
             <AdminConsole
               routes={routes}
               terminals={terminals}
+              allStops={allStops}
               buses={buses}
               positions={positions}
               socketClient={socketClientRef.current}

@@ -9,6 +9,7 @@ import {
   Radio,
   Search,
 } from 'lucide-react';
+import { api } from '../../lib/api';
 import { formatDistance, formatEta, getRouteStopsForDirection } from '../../lib/geo';
 import type {
   BusDirection,
@@ -53,6 +54,12 @@ export function RoutesExplorerPanel({
 }: RoutesExplorerPanelProps) {
   const [operatorFilter, setOperatorFilter] = useState<'ALL' | BusOperator>('ALL');
   const [search, setSearch] = useState('');
+  const [routeEtaHorizon, setRouteEtaHorizon] = useState<{
+    stopId: string;
+    totalMinutes: number;
+    remainingStops: number;
+    modelUsed: 'ml' | 'ewma' | 'kinematic';
+  } | null>(null);
   const detailTopRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -60,6 +67,37 @@ export function RoutesExplorerPanel({
       detailTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [selectedStop?.id]);
+
+  useEffect(() => {
+    if (!selectedRoute || !selectedStop) {
+      setRouteEtaHorizon(null);
+      return;
+    }
+    let cancelled = false;
+    const stopId = selectedStop.id;
+    api
+      .predictRouteEta({
+        routeCode: selectedRoute.code,
+        direction: selectedDirection,
+        fromStopId: stopId,
+      })
+      .then((res) => {
+        if (cancelled) return;
+        const tailModel = res.stops[res.stops.length - 1]?.modelUsed ?? 'ml';
+        setRouteEtaHorizon({
+          stopId,
+          totalMinutes: res.totalEtaMinutes,
+          remainingStops: Math.max(0, res.stops.length - 1),
+          modelUsed: tailModel,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRouteEtaHorizon(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRoute?.code, selectedDirection, selectedStop?.id]);
 
   const counts = useMemo(() => {
     let anbessa = 0;
@@ -219,37 +257,71 @@ export function RoutesExplorerPanel({
 
             {!nearestLoading &&
               nearestData &&
-              nearestData.buses.map((bus) => (
-                <button
-                  key={bus.busId}
-                  type="button"
-                  onClick={() => onSelectBusOnMap(bus.busId)}
-                  className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] px-3 py-2 text-left transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono-tabular text-xs font-bold text-[#111318]">
-                        {bus.plateNumber}
-                      </span>
-                      <TelemetryBadge source={bus.source} compact />
+              nearestData.buses.map((bus) => {
+                const effectiveEtaSec =
+                  bus.etaModel === 'ml'
+                    ? (bus.mlEtaSeconds ??
+                      (bus.mlEtaMinutes !== undefined ? bus.mlEtaMinutes * 60 : bus.etaSeconds))
+                    : bus.etaSeconds;
+                return (
+                  <button
+                    key={bus.busId}
+                    type="button"
+                    onClick={() => onSelectBusOnMap(bus.busId)}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] px-3 py-2 text-left transition-colors"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-tabular text-xs font-bold text-[#111318]">
+                          {bus.plateNumber}
+                        </span>
+                        <TelemetryBadge source={bus.source} compact />
+                      </div>
+                      <div className="text-[11px] text-[#5C6472]">
+                        {formatDistance(bus.distanceMeters)} away ·{' '}
+                        {bus.geofenceStatus === 'AT_STOP'
+                          ? 'Boarding now'
+                          : bus.geofenceStatus === 'APPROACHING'
+                            ? 'Stopping soon'
+                            : 'En route'}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#5C6472]">
-                      {formatDistance(bus.distanceMeters)} away ·{' '}
-                      {bus.geofenceStatus === 'AT_STOP'
-                        ? 'Boarding now'
-                        : bus.geofenceStatus === 'APPROACHING'
-                          ? 'Stopping soon'
-                          : 'En route'}
+                    <div className="text-right shrink-0">
+                      <div className="flex items-center justify-end gap-1.5">
+                        {bus.etaModel === 'ml' && (
+                          <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-emerald-800">
+                            ML ETA
+                          </span>
+                        )}
+                        {bus.etaModel === 'ewma' && (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-amber-800">
+                            EWMA
+                          </span>
+                        )}
+                        <span className="font-mono-tabular text-sm font-extrabold text-[#0F9D58]">
+                          {formatEta(effectiveEtaSec)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-[#5C6472]">ETA</div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-mono-tabular text-sm font-extrabold text-[#0F9D58]">
-                      {formatEta(bus.etaSeconds)}
-                    </div>
-                    <div className="text-[10px] text-[#5C6472]">ETA</div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
+            {!nearestLoading &&
+              nearestData &&
+              routeEtaHorizon &&
+              routeEtaHorizon.stopId === selectedStop?.id &&
+              routeEtaHorizon.remainingStops > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
+                  <span className="text-[#5C6472]">
+                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-[#111318]">
+                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
+                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
+                  </span>
+                </div>
+              )}
           </div>
         )}
 
@@ -258,6 +330,21 @@ export function RoutesExplorerPanel({
           <div className="text-[11px] font-medium text-[#5C6472] px-1">
             <span className="font-bold text-[#111318]">{liveBusesOnLine.length}</span> tracked{' '}
             {liveBusesOnLine.length === 1 ? 'bus' : 'buses'} active on corridor
+            {!nearestLoading &&
+              nearestData &&
+              routeEtaHorizon &&
+              routeEtaHorizon.stopId === selectedStop?.id &&
+              routeEtaHorizon.remainingStops > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
+                  <span className="text-[#5C6472]">
+                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-[#111318]">
+                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
+                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
+                  </span>
+                </div>
+              )}
           </div>
         )}
 
@@ -432,12 +519,42 @@ export function RoutesExplorerPanel({
         {filteredRoutes.length > 80 && (
           <div className="py-2 text-center text-[11px] text-[#5C6472]">
             Showing top 80 of {filteredRoutes.length} routes. Refine search to narrow down.
+            {!nearestLoading &&
+              nearestData &&
+              routeEtaHorizon &&
+              routeEtaHorizon.stopId === selectedStop?.id &&
+              routeEtaHorizon.remainingStops > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
+                  <span className="text-[#5C6472]">
+                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-[#111318]">
+                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
+                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
+                  </span>
+                </div>
+              )}
           </div>
         )}
 
         {filteredRoutes.length === 0 && (
           <div className="rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-5 text-center text-xs text-[#5C6472]">
             No Addis Ababa bus route matches "{search}".
+            {!nearestLoading &&
+              nearestData &&
+              routeEtaHorizon &&
+              routeEtaHorizon.stopId === selectedStop?.id &&
+              routeEtaHorizon.remainingStops > 0 && (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
+                  <span className="text-[#5C6472]">
+                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
+                  </span>
+                  <span className="font-mono-tabular font-bold text-[#111318]">
+                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
+                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
+                  </span>
+                </div>
+              )}
           </div>
         )}
       </div>
