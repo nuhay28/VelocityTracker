@@ -1,6 +1,6 @@
 # VelocityTrack
 
-Real-time public bus tracking, shortest-path trip planning, and crew telemetry platform for **Addis Ababa, Ethiopia** — covering **Anbessa**, **Sheger**, and **Green Addis (Velocity Express)** buses across **211 routes**, **1,194 geocoded stops**, and **41 curated Amharic-labeled terminals**.
+Real-time public bus tracking, shortest-path trip planning, shared canonical transit graph, ML ETA prediction, and crew telemetry platform for **Addis Ababa, Ethiopia** — covering **Anbessa**, **Sheger**, and **Green Addis (Velocity Express)** buses across **211 live routes**, **1,194 stops**, and **42 curated Amharic-labeled terminals** (backed by a harvested **1,150-stop / 442-route GTFS** canonical network).
 
 Built with **NestJS v12 (TypeScript / ESM)**, **Socket.IO**, and a mobile-first + desktop **React 19 + Vite + Tailwind + Leaflet** web application.
 
@@ -19,7 +19,12 @@ Built with **NestJS v12 (TypeScript / ESM)**, **Socket.IO**, and a mobile-first 
   - Source priority: `HARDWARE_GPS` > `BLE_VEHICLE_LINK` > `DRIVER_PHONE` > `TICKETER_FAILOVER` > `SIMULATOR`.
   - **Web Bluetooth Pairing:** Cryptographic challenge-response GATT handshake (`POST /tracking/ble/challenge`, `POST /tracking/ble/pair`).
   - **Automatic Watchdog (`WatchdogService`):** Promotes the bus's armed Ticketer ("Weyala") automatically if the driver's phone goes silent (`> 15s`), hits `<= 10%` battery, or drops signal (`offline`), with anti-spoof proximity takeover validation and non-teleporting driver fail-back (`<= 80m` convergence).
-- **Admin Fleet & Connection Monitor:** Real-time KPI strip, 7-column Connection Matrix, live alert feed (`admin:connection-alert`), embedded Addis Fleet Map, crew/BLE/hardware device bindings, and photo report triage.
+- **Canonical Shared Stop-and-Segment Graph & Route Composer (`src/graph/`, `scripts/harvest_all_addis_stations.py`):**
+  - Harvests Google Places API (New) recursive quad-tree circles, Mobility Database `tld-6782` GTFS (442 routes / 2,042 raw pins -> 1,150 canonical stops & 2,175 directed segments, 886 multi-route), and OSM Overpass into `data/processed/`.
+  - Runtime `GraphService` indexes 1,194 canonical stops and 2,553 directed segments (1,068 shared across 2+ routes), exposing `GET /graph/stats`, `GET /graph/segments`, and `POST /routes/compose` (with Admin UI Route Composer + instant Day-1 ML speed inheritance).
+- **Self-Learning Stop-Interval ML ETA Engine (`src/ml/`, `backend/ml/`):**
+  - Records live stop-to-stop geofence arrivals/departures (`<= 30m`), updates 15-minute time-slot EWMA (`alpha = 0.25`) immediately, trains an in-process 10-tree Bagged CART ensemble + external Python FastAPI/scikit-learn `HistGradientBoostingRegressor` sidecar on `:8001` (`backend/ml/eta_predictor.py`), and enforces MAE chronological holdout promotion gates.
+- **Admin Fleet, Connection, Graph & ML Monitor:** Real-time KPI strip, 7-column Connection Matrix, live alert feed (`admin:connection-alert`), embedded Addis Fleet Map, crew/BLE/hardware device bindings, photo report triage, and **ML & Graph** tab (24h segment congestion heatmap, retrain/replay triggers, and Shared Canonical Route Composer).
 - **GTFS-RT v2.0 Feed:** Open real-time `VehiclePositions` JSON feed (`GET /tracking/gtfs-rt/vehicle-positions`).
 
 ---
@@ -45,6 +50,21 @@ npm run start:dev
 - **System Architecture PDF:** [VelocityTrack-System-Architecture.pdf](./VelocityTrack-System-Architecture.pdf)
 
 > For frontend hot-reload during UI development, run `npm run start:dev` in one terminal and `npm run dev:web` in another (Vite runs on `http://localhost:5173` and proxies API + Socket.IO requests to `:3000`).
+
+### Optional Python ML Sidecar (`:8001`)
+
+To run the external scikit-learn `HistGradientBoostingRegressor` ETA sidecar alongside the NestJS server:
+
+```bash
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
+.\.venv\Scripts\python.exe scripts/harvest_all_addis_stations.py
+.\.venv\Scripts\python.exe scripts/replay_training_week.py
+.\.venv\Scripts\python.exe backend/ml/train_eta_model.py
+.\.venv\Scripts\uvicorn.exe backend.ml.eta_predictor:app --host 127.0.0.1 --port 8001
+```
+
+When `:8001` is running (or configured via `ML_SIDECAR_URL`), `src/ml/ml-sidecar.bridge.ts` (`backend/ml/event_recorder.ts`) automatically forwards live stop-to-stop arrivals (`POST /api/ml/record-observation`) and route ETA predictions (`POST /api/ml/predict-route-eta`), falling back seamlessly to the in-process TypeScript ML ensemble if `:8001` is offline.
 
 ---
 
@@ -89,6 +109,11 @@ Full interactive schemas live at `http://localhost:3000/docs` and in [VelocityTr
 | `GET` | `/routes/stops` | Public | Search 1,194 stops by name or proximity (`?q=`, `?lat=`, `?lng=`) |
 | `GET` | `/routes/:id` | Public | Full route by ID or code (`56`, `AB056`, `V-01`) with road polylines |
 | `POST` | `/routes` | Admin | Provision a new route (auto-indexed by Dijkstra planner) |
+| `POST` | `/routes/compose` | Admin | Compose route from ordered canonical stops (reusing `corridor_segments`) |
+| `GET` | `/graph/stats`, `/graph/segments` | Public | Canonical graph totals and searchable shared multi-route corridor segments |
+| `GET` | `/ml/status`, `/ml/heatmap/:id` | Public | Active ML ETA validation metrics, 7-day replay stats & 24h congestion heatmap |
+| `GET/POST` | `/ml/predict-route-eta` | Public | Time-advancing stop-by-stop ML arrival schedule (FastAPI `:8001` or TS fallback) |
+| `POST` | `/ml/retrain`, `/ml/replay-week` | Admin | Replay 7-day rush-hour traffic or trigger MAE-gated model retraining |
 | `GET` | `/buses`, `/buses/:id` | Public | Read fleet buses |
 | `GET` | `/buses/my-assigned` | Crew / Admin | Buses assigned to logged-in driver or ticketer |
 | `POST` | `/buses` | Admin | Register a new bus |

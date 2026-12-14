@@ -190,15 +190,15 @@
     by Yango, Uber, and Ride:
   </p>
   <div class="kpi-grid">
-    <div class="kpi"><div class="kpi-val">211</div><div class="kpi-lbl">Addis Bus Routes</div></div>
-    <div class="kpi"><div class="kpi-val">1,194</div><div class="kpi-lbl">Geocoded Stops</div></div>
-    <div class="kpi"><div class="kpi-val">41</div><div class="kpi-lbl">Amharic Terminals</div></div>
-    <div class="kpi"><div class="kpi-val">5-Tier</div><div class="kpi-lbl">GPS + Failover Lease</div></div>
+    <div class="kpi"><div class="kpi-val">211</div><div class="kpi-lbl">Live Bus Routes</div></div>
+    <div class="kpi"><div class="kpi-val">2,553</div><div class="kpi-lbl">Shared Graph Links</div></div>
+    <div class="kpi"><div class="kpi-val">42</div><div class="kpi-lbl">Google+Amharic Hubs</div></div>
+    <div class="kpi"><div class="kpi-val">5-Tier + ML</div><div class="kpi-lbl">GPS &amp; ETA Engine</div></div>
   </div>
   <ul>
-    <li><strong>Verified Multi-Operator Coverage:</strong> Merges AddisMap OpenStreetMap GTFS data for <strong>Anbessa</strong> (134 routes), <strong>Sheger</strong> (72 routes), and OSRM road-snapped <strong>Green Addis / Velocity Express</strong> electric corridors (<code>V-01</code> to <code>V-05</code>), including 115/115 routes from the Sabiet transit catalog.</li>
+    <li><strong>Verified Multi-Operator Coverage &amp; Google Hub Enrichment:</strong> Merges AddisMap GTFS routes for <strong>Anbessa</strong>, <strong>Sheger</strong>, and OSRM-snapped <strong>Green Addis / Velocity Express</strong> electric corridors (<code>V-01</code>–<code>V-05</code>), paired with 42 curated terminals enriched with Amharic names (<code>nameAm</code>), Google Maps Plus Codes (e.g., <code>2R92+VMQ</code>, <code>XQPX+J9H</code>), and network role descriptions—plus a Python station harvester combining Mobility Database GTFS <code>tld-6782</code> (442 routes / 2,042 raw stops) into 1,150 35m-deduplicated canonical stops.</li>
     <li><strong>Driver + Ticketer ("Weyala") Failover:</strong> Solves real Ethiopian operating constraints where a driver's phone battery dies or drops Ethio Telecom cellular signal—automatically promoting the bus ticketer's standby phone or vehicle Bluetooth beacon link with zero map interruption.</li>
-    <li><strong>Consumer + Crew + Admin Experiences:</strong> Delivers a mobile-first and desktop-ready web application featuring Street &amp; Satellite Addis Ababa maps, Dijkstra multi-leg shortest-path routing, live next-stop arrival banners, Crew Cockpit with Web Bluetooth pairing, and an Admin Fleet Connection Monitor.</li>
+    <li><strong>Self-Learning Canonical Graph &amp; ML ETA Engine:</strong> Unifies stops and directed road segments (1,068 multi-route links at runtime; 886 in GTFS pipeline) so every crossing bus trains shared 15-minute EWMA profiles and dual Gradient Boosted / Bagged CART models via live 30m geofence recordings and the optional FastAPI ML sidecar (<code>:8001</code>).</li>
   </ul>
 
   <h2>2. Technology Stack &amp; Repository Layout</h2>
@@ -213,6 +213,8 @@
     <tbody>
       <tr><td><strong>Backend Core</strong></td><td>NestJS v12, TypeScript 6, ES Modules</td><td>Modular DI, global guards, pipes, interceptors, filters, REST + Swagger</td></tr>
       <tr><td><strong>Real-Time Engine</strong></td><td>Socket.IO (<code>@nestjs/websockets</code>)</td><td>2s live bus position streams, stop-approach alerts, crew/admin rooms</td></tr>
+      <tr><td><strong>ML ETA Engine</strong></td><td>In-process Bagged CART + Python FastAPI HGBR</td><td>30m geofence recorder, 96-slot EWMA + time-advancing ETA via <code>:8001</code> bridge</td></tr>
+      <tr><td><strong>Canonical Graph</strong></td><td><code>GraphModule</code> + BallTree (35m dedup)</td><td>Shared stops/segments (<code>POST /routes/compose</code>), Day-1 ML speed inheritance</td></tr>
       <tr><td><strong>Geo &amp; Routing</strong></td><td>Tangent map-snapping, EMA, Dijkstra</td><td>Road-snapped progress, dwell-aware ETAs, 5,480-node transfer planner</td></tr>
       <tr><td><strong>Frontend App</strong></td><td>React 19, Vite 6, Tailwind v4, Leaflet</td><td>Yango-style Rider map (Esri Street/Satellite), Crew Cockpit, Admin Console</td></tr>
       <tr><td><strong>Auth &amp; Security</strong></td><td><code>@nestjs/jwt</code>, <code>bcrypt</code>, <code>helmet</code>, Throttler</td><td>4-role RBAC (passenger, driver, ticketer, admin), rate limits, CSP</td></tr>
@@ -226,14 +228,18 @@
   common/     decorators, Role enum, guards, filters, interceptors, middleware, geo/cors utils
   auth/       register (blocks Admin), bcrypt login, JWT signing, .env admin &amp; dev crew seed
   users/      profile (/users/me), sharp avatar upload, role-filtered admin user directory
-  routes/     Addis Ababa dataset loader (211 routes, 1,194 stops, 41 Amharic terminals)
+  routes/     Addis Ababa dataset loader (211 routes, 1,194 stops, 42 Amharic/Plus-Code terminals)
+  graph/      Canonical stop &amp; directed segment graph (2,553 links, 1,068 shared, /routes/compose)
+  ml/         30m geofence observation recorder, Bagged CART ensemble &amp; :8001 FastAPI bridge
   buses/      42 seeded Addis fleet vehicles, crew assignments, BLE/hardware device IDs
   tracking/   map-snapping, 5-tier TelemetryService, 3s Watchdog, Dijkstra Planner, Gateway
   uploads/    magic-byte check + sharp WebP sanitizer + UUID-only safe file streaming
   reports/    passenger incident reports with optional photo &amp; admin status triage
   assistant/  grounded transit assistant (computes facts locally; 5s timeout + fallback)
-web/          React + TypeScript + Tailwind + Leaflet SPA built to web/dist &amp; served at /
-data/         addis_transit_data.json (verified Anbessa, Sheger &amp; Green Addis OSRM shapes)</pre>
+backend/ml/   Python HistGradientBoostingRegressor trainer/FastAPI predictor (:8001) &amp; TS bridge
+scripts/      Station harvester (harvest_all_addis_stations.py) &amp; 7-day traffic replay script
+web/          React + TypeScript + Tailwind + Leaflet SPA (Rider, Crew Cockpit, Admin + ML &amp; Graph)
+data/         addis_transit_data.json + processed GTFS canonical_stops / corridor_segments / observations</pre>
 
   <div class="page-break"></div>
   <h2>3. High-Level System Architecture</h2>
@@ -428,7 +434,7 @@ data/         addis_transit_data.json (verified Anbessa, Sheger &amp; Green Addi
       <tr><td><code>POST /auth/register</code>, <code>POST /auth/login</code></td><td>Public (5/m login)</td><td>Creates passenger/driver/ticketer account; returns JWT accessToken</td></tr>
       <tr><td><code>GET /users/me</code>, <code>POST /users/me/avatar</code></td><td>Logged in</td><td>Own profile and sharp-sanitized WebP avatar upload</td></tr>
       <tr><td><code>GET /routes</code>, <code>GET /routes/:id</code></td><td>Public</td><td>211 Addis routes (search, operator filter, full road shapes on detail)</td></tr>
-      <tr><td><code>GET /routes/terminals</code>, <code>GET /routes/stops</code></td><td>Public</td><td>41 Amharic-labeled terminals and 1,194 proximity-searchable bus stops</td></tr>
+      <tr><td><code>GET /routes/terminals</code>, <code>GET /routes/stops</code></td><td>Public</td><td>42 Amharic &amp; Plus-Code terminals and 1,194 proximity-searchable bus stops</td></tr>
       <tr><td><code>GET /buses</code>, <code>GET /buses/my-assigned</code></td><td>Public / Crew</td><td>Fleet vehicles; crew retrieves buses assigned to them</td></tr>
       <tr><td><code>PATCH /buses/:id/driver|ticketer|telemetry-devices</code></td><td>Admin</td><td>Assigns driver/ticketer crew and binds OBD hardware / BLE beacon IDs</td></tr>
       <tr><td><code>GET /tracking/nearest</code>, <code>GET /tracking/plan</code></td><td>Public</td><td>Directional approaching buses (excludes passed) + Dijkstra trip planner</td></tr>
@@ -439,6 +445,8 @@ data/         addis_transit_data.json (verified Anbessa, Sheger &amp; Green Addi
       <tr><td><code>GET /tracking/admin/fleet-health</code></td><td>Admin</td><td>Live connection matrix summary, per-bus lease health, and alert feed</td></tr>
       <tr><td><code>POST /reports</code>, <code>GET /reports</code>, <code>PATCH /reports/:id/status</code></td><td>Logged in / Admin</td><td>Incident reports with optional photo and admin status triage</td></tr>
       <tr><td><code>POST /assistant/ask</code></td><td>Logged in (5/m)</td><td>AI or deterministic fallback transit Q&amp;A grounded in live data</td></tr>
+      <tr><td><code>POST /routes/compose</code>, <code>GET /graph/*</code></td><td>Admin / Public</td><td>Canonical graph stats, shared segments &amp; stop-sequence route composition</td></tr>
+      <tr><td><code>GET/POST /ml/*</code></td><td>Public / Admin</td><td>ML status, 24h congestion heatmap, route ETAs, 7-day replay &amp; MAE-gated retrain</td></tr>
       <tr><td><code>WS subscribe</code>, <code>crew:*</code>, <code>admin:subscribe-fleet</code></td><td>Public / JWT Socket</td><td><code>bus:position</code>, <code>bus:stop-approach</code>, <code>crew:promote-telemetry</code>, <code>admin:fleet-health</code></td></tr>
     </tbody>
   </table>

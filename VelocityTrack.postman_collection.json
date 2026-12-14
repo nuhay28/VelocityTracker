@@ -302,6 +302,75 @@
           }
         }
       ]
+    },
+    {
+      "name": "7. Canonical Graph & Self-Learning ML ETA",
+      "item": [
+        {
+          "name": "GET /graph/stats",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/graph/stats"
+          }
+        },
+        {
+          "name": "GET /graph/segments?sharedOnly=true&limit=20",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/graph/segments?sharedOnly=true&limit=20"
+          }
+        },
+        {
+          "name": "POST /routes/compose (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"VT-101\",\n  \"name\": \"Gotera - Mamo - Agona Shared Express\",\n  \"operator\": \"Anbessa\",\n  \"headwayMinutes\": 12,\n  \"orderedStopIds\": [\"stop_gotera_oilibiya_2\", \"stop_mamo_nfsl_tvet_2\", \"stop_agona_cinema_1\"]\n}"
+            },
+            "url": "{{baseUrl}}/routes/compose"
+          }
+        },
+        {
+          "name": "GET /ml/status",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/ml/status"
+          }
+        },
+        {
+          "name": "POST /ml/predict-route-eta",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"routeCode\": \"56\",\n  \"direction\": \"outbound\",\n  \"departureSlot\": 33,\n  \"crowdLevel\": \"high\"\n}"
+            },
+            "url": "{{baseUrl}}/ml/predict-route-eta"
+          }
+        },
+        {
+          "name": "POST /ml/retrain (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/ml/retrain"
+          }
+        },
+        {
+          "name": "POST /ml/replay-week (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/ml/replay-week"
+          }
+        }
+      ]
     }
   ]
 }
