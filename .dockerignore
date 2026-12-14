@@ -1,0 +1,16 @@
+.git/
+.venv/
+node_modules/
+dist/
+web/
+uploads/
+data/runtime/
+data/raw/
+.env
+.env.*
+!.env.example
+.vercel
+ARCHITECT_REVIEW_PACKET.md
+GO_LIVE_READINESS_PACKET.md
+bundle_for_ai.txt
+*.tsbuildinfo
