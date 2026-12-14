@@ -20,7 +20,7 @@ import { AssistantModule } from './assistant/assistant.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }]), // 30 requests/min per IP
+    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 30 }]), // 30 requests/min per IP
     UsersModule,
     AuthModule,
     RoutesModule,

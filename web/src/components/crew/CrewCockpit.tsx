@@ -462,10 +462,11 @@ export function CrewCockpit({
       };
       if (socketClient.isConnected()) {
         socketClient.emitCrewHeartbeat(payload);
+      } else {
+        api.sendCrewHeartbeat(payload).catch(() => {
+          /* non-fatal if backend still baseline */
+        });
       }
-      api.sendCrewHeartbeat(payload).catch(() => {
-        /* non-fatal if backend still baseline */
-      });
     };
     sendHb();
     const timer = setInterval(sendHb, 10_000);

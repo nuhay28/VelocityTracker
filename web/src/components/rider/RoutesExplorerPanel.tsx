@@ -10,7 +10,7 @@ import {
   Search,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatDistance, formatEta, getRouteStopsForDirection } from '../../lib/geo';
+import { formatDistance, formatEta, getRouteStopsForDirection, routeCodesMatch } from '../../lib/geo';
 import type {
   BusDirection,
   BusOperator,
@@ -61,12 +61,13 @@ export function RoutesExplorerPanel({
     modelUsed: 'ml' | 'ewma' | 'kinematic';
   } | null>(null);
   const detailTopRef = useRef<HTMLDivElement>(null);
+  const nearestCardRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (selectedStop?.id) {
-      detailTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      nearestCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
-  }, [selectedStop?.id]);
+  }, [selectedStop?.id, nearestLoading, nearestData?.stop.id]);
 
   useEffect(() => {
     if (!selectedRoute || !selectedStop) {
@@ -135,10 +136,8 @@ export function RoutesExplorerPanel({
         : selectedRoute.directions[1]
       : null;
 
-    const liveBusesOnLine = positions.filter(
-      (p) =>
-        p.routeCode.toUpperCase() === selectedRoute.code.toUpperCase() ||
-        p.routeCode.replace(/^(AB|SH)/i, '') === selectedRoute.routeNumber,
+    const liveBusesOnLine = positions.filter((p) =>
+      routeCodesMatch(p.routeCode, selectedRoute.code),
     );
 
     return (
@@ -223,7 +222,10 @@ export function RoutesExplorerPanel({
 
         {/* Nearest Approaching Buses Result */}
         {(nearestLoading || nearestData || nearestError) && (
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 space-y-2.5">
+          <div
+            ref={nearestCardRef}
+            className="sticky top-0 z-10 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 space-y-2.5 shadow-sm"
+          >
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
                 Approaching {nearestData?.stop.name ?? selectedStop?.name ?? 'Stop'}
@@ -470,11 +472,7 @@ export function RoutesExplorerPanel({
       {/* Route List */}
       <div className="space-y-1.5">
         {filteredRoutes.slice(0, 80).map((route) => {
-          const liveCount = positions.filter(
-            (p) =>
-              p.routeCode.toUpperCase() === route.code.toUpperCase() ||
-              p.routeCode.replace(/^(AB|SH)/i, '') === route.routeNumber,
-          ).length;
+          const liveCount = positions.filter((p) => routeCodesMatch(p.routeCode, route.code)).length;
           return (
             <button
               key={route.id}
@@ -519,42 +517,12 @@ export function RoutesExplorerPanel({
         {filteredRoutes.length > 80 && (
           <div className="py-2 text-center text-[11px] text-[#5C6472]">
             Showing top 80 of {filteredRoutes.length} routes. Refine search to narrow down.
-            {!nearestLoading &&
-              nearestData &&
-              routeEtaHorizon &&
-              routeEtaHorizon.stopId === selectedStop?.id &&
-              routeEtaHorizon.remainingStops > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
-                  <span className="text-[#5C6472]">
-                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
-                  </span>
-                  <span className="font-mono-tabular font-bold text-[#111318]">
-                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
-                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
-                  </span>
-                </div>
-              )}
           </div>
         )}
 
         {filteredRoutes.length === 0 && (
           <div className="rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-5 text-center text-xs text-[#5C6472]">
             No Addis Ababa bus route matches "{search}".
-            {!nearestLoading &&
-              nearestData &&
-              routeEtaHorizon &&
-              routeEtaHorizon.stopId === selectedStop?.id &&
-              routeEtaHorizon.remainingStops > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
-                  <span className="text-[#5C6472]">
-                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
-                  </span>
-                  <span className="font-mono-tabular font-bold text-[#111318]">
-                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
-                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
-                  </span>
-                </div>
-              )}
           </div>
         )}
       </div>

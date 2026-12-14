@@ -1157,7 +1157,7 @@ export function AddisMap({
       <div ref={containerRef} className="h-full w-full z-0" />
 
       {/* Crisp Floating Cartographic Controls (Right side; zero API key OpenFreeMap + Esri Satellite) */}
-      <div className="pointer-events-auto absolute right-2.5 top-[148px] md:top-auto md:bottom-8 z-[450] flex flex-col items-end gap-2">
+      <div className="pointer-events-auto absolute right-2.5 top-[184px] md:top-auto md:bottom-8 z-[450] flex flex-col items-end gap-2">
         <div className="inline-flex flex-wrap justify-end rounded-xl border border-[#E5E7EB] bg-white/95 backdrop-blur-xs p-1 shadow-md gap-0.5">
           <button
             type="button"

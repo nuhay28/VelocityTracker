@@ -61,7 +61,7 @@
 
 @media (max-width: 767px) {
   .maplibregl-ctrl-top-right {
-    top: 64px !important;
+    top: 84px !important;
   }
 }
 
