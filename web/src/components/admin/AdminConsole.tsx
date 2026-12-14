@@ -355,73 +355,66 @@ export function AdminConsole({
   const summary = snapshot?.summary;
 
   return (
-    <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F4F5F7]">
-      <div className="mx-auto max-w-[1440px] p-4 sm:p-6 space-y-4">
-        {/* Top Command Header & Sub-Tabs */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="rounded-md bg-[#111318] px-2 py-0.5 font-mono-tabular text-[11px] font-bold text-[#F5B800]">
-                ADMIN OPERATIONS
-              </span>
-              <span className="text-xs font-medium text-[#5C6472]">
-                Addis Ababa Fleet &amp; Connection Monitor
-              </span>
-            </div>
-            <h1 className="font-display text-lg font-extrabold text-[#111318] mt-1">
-              Real-Time Telemetry &amp; Failover Command Center
+    <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F8FAFC]">
+      <div className="mx-auto max-w-[1440px] p-3.5 sm:p-5 space-y-3.5">
+        {/* Clean Minimal Command Header */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 rounded-full vt-gradient shrink-0" />
+            <h1 className="font-display text-sm sm:text-base font-bold text-[#0F172A]">
+              Fleet Command
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto gap-1 sm:gap-0 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1">
+            <div className="grid grid-cols-4 sm:inline-flex w-full sm:w-auto gap-1 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-0.5">
               <button
                 type="button"
                 onClick={() => setTab('monitor')}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'monitor'
-                    ? 'bg-white text-[#111318] shadow-xs'
-                    : 'text-[#5C6472] hover:text-[#111318]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
-                <Activity className="h-3.5 w-3.5 shrink-0" />
-                Live Connection Matrix
+                <Activity className="h-3.5 w-3.5 text-[#06B6D4] shrink-0" />
+                <span>Matrix</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('fleet')}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'fleet'
-                    ? 'bg-white text-[#111318] shadow-xs'
-                    : 'text-[#5C6472] hover:text-[#111318]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
-                <Users className="h-3.5 w-3.5 shrink-0" />
-                Crew &amp; Devices
+                <Users className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+                <span>Fleet</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('reports')}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'reports'
-                    ? 'bg-white text-[#111318] shadow-xs'
-                    : 'text-[#5C6472] hover:text-[#111318]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
-                <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
-                Reports ({reports.filter((r) => r.status !== 'resolved').length})
+                <AlertOctagon className="h-3.5 w-3.5 text-rose-500 shrink-0" />
+                <span>{reports.filter((r) => r.status !== 'resolved').length}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('ml-graph')}
-                className={`inline-flex items-center justify-center sm:justify-start gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
                   tab === 'ml-graph'
-                    ? 'bg-white text-[#111318] shadow-xs'
-                    : 'text-[#5C6472] hover:text-[#111318]'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
-                <GitBranch className="h-3.5 w-3.5 shrink-0" />
-                ML &amp; Graph
+                <GitBranch className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
+                <span>ML</span>
               </button>
             </div>
 
@@ -431,10 +424,11 @@ export function AdminConsole({
                 void loadFleetHealth();
                 void loadUsersAndReports();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F6F7F9] px-3 py-2 text-xs font-bold text-[#111318]"
+              title="Sync fleet"
+              aria-label="Sync fleet"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white hover:bg-[#F8FAFC] text-[#0F172A] shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingHealth ? 'animate-spin' : ''}`} />
-              Sync
             </button>
           </div>
         </div>
@@ -1015,7 +1009,7 @@ export function AdminConsole({
                 </select>
                 <button
                   type="submit"
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] py-2.5 text-xs font-bold text-[#111318]"
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl vt-gradient vt-gradient-hover py-2.5 text-xs font-bold text-white"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   Add Vehicle

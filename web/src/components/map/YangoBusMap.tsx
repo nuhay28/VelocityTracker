@@ -327,8 +327,8 @@ export function YangoBusMap({
             onClick={() => setStyleKey(k)}
             className={`rounded-lg px-2.5 py-1 text-[11px] font-bold capitalize transition-colors ${
               styleKey === k
-                ? 'bg-[#111318] text-[#F5B800]'
-                : 'text-[#5C6472] hover:text-[#111318]'
+                ? 'bg-[#0F172A] text-[#22D3EE]'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             {k === 'liberty' ? '3D Liberty' : k}
@@ -375,7 +375,7 @@ export function YangoBusMap({
             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-colors ${
               simulatingDrive
                 ? 'bg-rose-600 text-white hover:bg-rose-700'
-                : 'bg-[#F5B800] text-[#111318] hover:bg-[#E5AC00]'
+                : 'vt-gradient text-white'
             }`}
           >
             {simulatingDrive ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}

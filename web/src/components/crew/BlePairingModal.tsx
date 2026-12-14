@@ -216,7 +216,7 @@ export function BlePairingModal({ bus, onPaired, onClose }: BlePairingModalProps
                   </>
                 ) : (
                   <>
-                    <BluetoothConnected className="h-4 w-4 text-[#F5B800]" />
+                    <BluetoothConnected className="h-4 w-4 text-[#22D3EE]" />
                     {webBluetoothAvailable
                       ? 'Scan Physical Bus Beacon (Web Bluetooth)'
                       : 'Web Bluetooth Unavailable on This Browser'}

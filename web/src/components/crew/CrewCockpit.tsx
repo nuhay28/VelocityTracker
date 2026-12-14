@@ -566,8 +566,8 @@ export function CrewCockpit({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-[#111318] px-2.5 py-1 font-mono-tabular text-xs font-extrabold text-[#F5B800]">
-                  {isTicketer ? 'WEYALA / TICKETER COCKPIT' : 'DRIVER LIVE COCKPIT'}
+                <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-[#38BDF8]">
+                  {isTicketer ? 'Weyala' : 'Driver'}
                 </span>
                 <TelemetryBadge source={currentSource} />
                 {liveBusPos && <HealthBadge health={liveBusPos.connectionHealth} />}
@@ -608,21 +608,21 @@ export function CrewCockpit({
                   setIsBroadcasting((v) => !v);
                   setStatusNotice(null);
                 }}
-                className={`inline-flex items-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold transition-all shadow-xs ${
+                className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white transition-all shadow-xs ${
                   isBroadcasting
-                    ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                    : 'bg-[#0F9D58] hover:bg-[#0B874B] text-white'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'vt-gradient vt-gradient-hover'
                 }`}
               >
                 {isBroadcasting ? (
                   <>
                     <Square className="h-4 w-4 fill-current" />
-                    Go Offline (Stop Stream)
+                    Stop Stream
                   </>
                 ) : (
                   <>
                     <Play className="h-4 w-4 fill-current" />
-                    Go Online · Broadcast GPS
+                    Go Online
                   </>
                 )}
               </button>
@@ -631,18 +631,18 @@ export function CrewCockpit({
                 <button
                   type="button"
                   onClick={() => void handleTakeoverTracking()}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] px-4 py-3 text-sm font-extrabold text-[#111318] transition-colors"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-[#38BDF8] transition-colors"
                 >
                   <Ticket className="h-4 w-4" />
-                  Take Over Live Tracking
+                  Take Over
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleHandoverToTicketer()}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] px-4 py-3 text-xs font-bold text-[#111318] transition-colors"
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#2563EB] px-3.5 py-2.5 text-xs font-semibold text-[#0F172A] transition-colors"
                 >
-                  Hand Over to Ticketer
+                  Hand Over
                 </button>
               )}
             </div>
@@ -685,23 +685,16 @@ export function CrewCockpit({
                   onClick={() => setInputMode('addis-drive-sim')}
                   className={`rounded-xl border p-3 text-left transition-all ${
                     inputMode === 'addis-drive-sim'
-                      ? 'border-[#111318] bg-[#111318] text-white'
-                      : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318]'
+                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
                   }`}
                 >
                   <Activity
                     className={`h-4 w-4 mb-1 ${
-                      inputMode === 'addis-drive-sim' ? 'text-[#F5B800]' : 'text-[#5C6472]'
+                      inputMode === 'addis-drive-sim' ? 'text-[#22D3EE]' : 'text-[#64748B]'
                     }`}
                   />
-                  <div className="text-xs font-bold">Addis Road Drive</div>
-                  <div
-                    className={`text-[10px] ${
-                      inputMode === 'addis-drive-sim' ? 'text-white/75' : 'text-[#5C6472]'
-                    }`}
-                  >
-                    Drives real polyline
-                  </div>
+                  <div className="text-xs font-bold">Road Sim</div>
                 </button>
 
                 <button
@@ -709,23 +702,16 @@ export function CrewCockpit({
                   onClick={() => setInputMode('phone-gps')}
                   className={`rounded-xl border p-3 text-left transition-all ${
                     inputMode === 'phone-gps'
-                      ? 'border-[#111318] bg-[#111318] text-white'
-                      : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318]'
+                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
                   }`}
                 >
                   <Navigation
                     className={`h-4 w-4 mb-1 ${
-                      inputMode === 'phone-gps' ? 'text-[#F5B800]' : 'text-[#5C6472]'
+                      inputMode === 'phone-gps' ? 'text-[#22D3EE]' : 'text-[#64748B]'
                     }`}
                   />
-                  <div className="text-xs font-bold">Phone GPS Sensor</div>
-                  <div
-                    className={`text-[10px] ${
-                      inputMode === 'phone-gps' ? 'text-white/75' : 'text-[#5C6472]'
-                    }`}
-                  >
-                    Browser watchPosition
-                  </div>
+                  <div className="text-xs font-bold">Phone GPS</div>
                 </button>
               </div>
 

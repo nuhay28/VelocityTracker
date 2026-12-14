@@ -50,10 +50,10 @@ interface CanonicalStopOption {
 }
 
 const CONGESTION_BAR_CLASS: Record<CongestionLevel, string> = {
-  free: 'bg-[#0F9D58] hover:bg-[#0B874B]',
-  moderate: 'bg-[#F5B800] hover:bg-[#E5AC00]',
-  heavy: 'bg-[#EA580C] hover:bg-[#C2410C]',
-  severe: 'bg-[#E11D48] hover:bg-[#BE123C]',
+  free: 'bg-emerald-500 hover:bg-emerald-600',
+  moderate: 'bg-amber-400 hover:bg-amber-500',
+  heavy: 'bg-orange-500 hover:bg-orange-600',
+  severe: 'bg-rose-600 hover:bg-rose-700',
 };
 
 const CONGESTION_PILL_CLASS: Record<CongestionLevel, string> = {
@@ -405,8 +405,8 @@ export function MlGraphPanel({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="rounded-md bg-[#111318] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-[#F5B800]">
-                ML ETA ENGINE
+              <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 font-mono-tabular text-[10px] font-bold text-[#38BDF8]">
+                ML ETA
               </span>
               {activeRun && (
                 <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-emerald-800">
@@ -441,11 +441,11 @@ export function MlGraphPanel({
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#111318] hover:bg-[#2B313B] px-3.5 py-2 text-xs font-bold text-white disabled:opacity-60 transition-colors"
             >
               {retraining ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F5B800]" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#22D3EE]" />
               ) : (
-                <RefreshCw className="h-3.5 w-3.5 text-[#F5B800]" />
+                <RefreshCw className="h-3.5 w-3.5 text-[#22D3EE]" />
               )}
-              Trigger ML Retrain
+              Retrain ML
             </button>
           </div>
         </div>
@@ -491,13 +491,13 @@ export function MlGraphPanel({
 
         {/* Peak vs Midday Proof Banner */}
         {peakSample && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#111318] px-4 py-3 text-white">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#0F172A] px-4 py-3 text-white">
             <div className="flex items-start sm:items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#F5B800] text-[#111318] shrink-0">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg vt-gradient text-white shrink-0">
                 <TrendingUp className="h-4 w-4" />
               </span>
               <div>
-                <div className="text-xs font-bold text-[#F5B800]">
+                <div className="text-xs font-bold text-[#38BDF8]">
                   {peakSample.peakTimeLabel} vs {peakSample.middayTimeLabel}:{' '}
                   <span className="font-mono-tabular">
                     {peakSample.slowerPct >= 0 ? `+${peakSample.slowerPct}%` : `${peakSample.slowerPct}%`} slower
@@ -554,7 +554,7 @@ export function MlGraphPanel({
                   <span className="h-2 w-2 rounded-xs bg-[#0F9D58]" /> Free
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="h-2 w-2 rounded-xs bg-[#F5B800]" /> Moderate
+                  <span className="h-2 w-2 rounded-xs bg-amber-400" /> Moderate
                 </span>
                 <span className="inline-flex items-center gap-1">
                   <span className="h-2 w-2 rounded-xs bg-[#EA580C]" /> Heavy
@@ -734,7 +734,7 @@ export function MlGraphPanel({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <span className="rounded-md bg-[#F5B800] px-2 py-0.5 font-mono-tabular text-[10px] font-extrabold text-[#111318]">
+              <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 font-mono-tabular text-[10px] font-bold text-[#38BDF8]">
                 CANONICAL GRAPH
               </span>
               {graphStats && (
@@ -823,7 +823,7 @@ export function MlGraphPanel({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         {st.isTerminal && (
-                          <span className="h-2 w-2 rounded-xs bg-[#F5B800] border border-[#111318] shrink-0" />
+                          <span className="h-2 w-2 rounded-xs bg-[#2563EB] shrink-0" />
                         )}
                         <span className="text-xs font-bold text-[#111318] truncate">{st.name}</span>
                       </div>
@@ -999,7 +999,7 @@ export function MlGraphPanel({
             <button
               type="submit"
               disabled={composing || selectedStops.length < 2}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] disabled:opacity-50 py-2.5 text-xs font-extrabold text-[#111318] transition-colors"
+              className="w-full flex items-center justify-center gap-2 rounded-xl vt-gradient vt-gradient-hover disabled:opacity-50 py-2.5 text-xs font-bold text-white transition-all"
             >
               {composing ? (
                 <>

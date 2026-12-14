@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Bot, Loader2, Send, Sparkles, X } from 'lucide-react';
+import { Loader2, Send, Sparkles, X } from 'lucide-react';
 import { api, ApiError } from '../../lib/api';
 import { ADDIS_MESKEL_SQ, formatDistance, formatEta } from '../../lib/geo';
 import type { AssistantResponse, BusDirection, BusRoute, Stop } from '../../types/transit';
@@ -107,24 +107,17 @@ export function AssistantDrawer({
   return (
     <div className="fixed inset-0 z-[1250] flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4">
       <div className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB]">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#111318] text-[#F5B800]">
-              <Bot className="h-5 w-5" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl vt-gradient text-white">
+              <Sparkles className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="font-display text-sm font-bold text-[#111318]">
-                Addis Transit Assistant
-              </h2>
-              <p className="text-[11px] text-[#5C6472]">
-                Grounded strictly in live bus telemetry &amp; timetable facts
-              </p>
-            </div>
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">Transit Assistant</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F6F7F9] text-[#111318] hover:bg-[#E5E7EB]"
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-[#64748B] hover:text-[#0F172A]"
             aria-label="Close assistant"
           >
             <X className="h-4 w-4" />
@@ -205,12 +198,12 @@ export function AssistantDrawer({
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               placeholder="Ask about next bus ETA or stop…"
-              className="flex-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3.5 py-2.5 text-xs font-medium text-[#111318] placeholder:text-[#8E96A4] focus:border-[#111318] focus:bg-white focus:outline-none"
+              className="flex-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] text-[#111318] disabled:opacity-60 shrink-0"
+              className="flex h-10 w-10 items-center justify-center rounded-xl vt-gradient text-white disabled:opacity-60 shrink-0"
               aria-label="Send question"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}

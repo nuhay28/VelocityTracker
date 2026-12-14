@@ -7,10 +7,17 @@ import {
   Loader2,
   MapPin,
   Radio,
+  Route as RouteIcon,
   Search,
+  Sun,
 } from 'lucide-react';
 import { api } from '../../lib/api';
-import { formatDistance, formatEta, getRouteStopsForDirection, routeCodesMatch } from '../../lib/geo';
+import {
+  formatDistance,
+  formatEta,
+  getRouteStopsForDirection,
+  routeCodesMatch,
+} from '../../lib/geo';
 import type {
   BusDirection,
   BusOperator,
@@ -112,6 +119,19 @@ export function RoutesExplorerPanel({
     return { total: routes.length, anbessa, sheger, greenAddis };
   }, [routes]);
 
+  // Precompute active bus counts once per position tick instead of O(N*M) scans inside the route list
+  const liveCountByRouteCode = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const r of routes) {
+      let c = 0;
+      for (const p of positions) {
+        if (routeCodesMatch(p.routeCode, r.code)) c += 1;
+      }
+      if (c > 0) map.set(r.code, c);
+    }
+    return map;
+  }, [routes, positions]);
+
   const filteredRoutes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return routes.filter((r) => {
@@ -136,20 +156,18 @@ export function RoutesExplorerPanel({
         : selectedRoute.directions[1]
       : null;
 
-    const liveBusesOnLine = positions.filter((p) =>
-      routeCodesMatch(p.routeCode, selectedRoute.code),
-    );
+    const liveBusesCount = liveCountByRouteCode.get(selectedRoute.code) ?? 0;
 
     return (
-      <div ref={detailTopRef} className="space-y-3.5">
+      <div ref={detailTopRef} className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={() => onSelectRoute(null)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-bold text-[#111318] hover:bg-[#F6F7F9]"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            All Routes
+            Lines
           </button>
 
           <button
@@ -157,103 +175,93 @@ export function RoutesExplorerPanel({
             onClick={() =>
               onChangeDirection(selectedDirection === 'outbound' ? 'inbound' : 'outbound')
             }
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#111318] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#2B313B]"
+            title="Switch direction"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F172A] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-[#F5B800]" />
-            Flip Direction
+            <ArrowLeftRight className="h-3.5 w-3.5 text-[#22D3EE]" />
+            {selectedDirection === 'outbound' ? 'Outbound' : 'Inbound'}
           </button>
         </div>
 
         {/* Route Header Card */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5 space-y-2.5">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className="flex h-10 min-w-[44px] items-center justify-center rounded-xl px-2 font-mono-tabular text-sm font-extrabold text-white shrink-0"
-                style={{ backgroundColor: selectedRoute.color }}
-              >
-                {selectedRoute.routeNumber}
-              </span>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
-                    {selectedRoute.operator} · {selectedRoute.code}
-                  </span>
-                </div>
-                <div className="font-display text-sm font-bold text-[#111318] truncate">
-                  {activeDirMeta
-                    ? `${activeDirMeta.origin} → ${activeDirMeta.destination}`
-                    : selectedRoute.name}
-                </div>
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3 space-y-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="flex h-9 min-w-[40px] items-center justify-center rounded-xl px-2 font-mono-tabular text-xs font-extrabold text-white shrink-0"
+              style={{ backgroundColor: selectedRoute.color }}
+            >
+              {selectedRoute.routeNumber}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                {selectedRoute.operator} · {liveBusesCount} live
+              </div>
+              <div className="font-display text-xs font-bold text-[#0F172A] truncate">
+                {activeDirMeta
+                  ? `${activeDirMeta.origin} → ${activeDirMeta.destination}`
+                  : selectedRoute.name}
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F6F7F9] p-2.5 text-center">
-            <div>
-              <div className="font-mono-tabular text-xs font-bold text-[#111318]">
-                {(activeDirMeta?.distanceKm ?? selectedRoute.distanceKm).toFixed(1)} km
-              </div>
-              <div className="text-[10px] text-[#5C6472]">Length</div>
-            </div>
-            <div>
-              <div className="font-mono-tabular text-xs font-bold text-[#111318]">
-                ~{selectedRoute.headwayMinutes} min
-              </div>
-              <div className="text-[10px] text-[#5C6472]">Headway</div>
-            </div>
-            <div>
-              <div className="font-mono-tabular text-xs font-bold text-[#111318]">
-                {selectedRoute.serviceWindow.start}–{selectedRoute.serviceWindow.end}
-              </div>
-              <div className="text-[10px] text-[#5C6472]">Hours</div>
-            </div>
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F8FAFC] px-2 py-2 text-center font-mono-tabular text-[11px] font-semibold text-[#0F172A]">
+            <span className="inline-flex items-center justify-center gap-1">
+              <RouteIcon className="h-3 w-3 text-[#06B6D4]" />
+              {(activeDirMeta?.distanceKm ?? selectedRoute.distanceKm).toFixed(1)} km
+            </span>
+            <span className="inline-flex items-center justify-center gap-1">
+              <Clock className="h-3 w-3 text-[#2563EB]" />
+              {selectedRoute.headwayMinutes}m
+            </span>
+            <span className="inline-flex items-center justify-center gap-1">
+              <Sun className="h-3 w-3 text-[#7C3AED]" />
+              {selectedRoute.serviceWindow.start}
+            </span>
           </div>
 
           <button
             type="button"
             onClick={() => onFindNearestForMe(selectedRoute, selectedDirection)}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] px-3.5 py-2 text-xs font-bold text-[#111318] transition-colors"
+            className="w-full flex items-center justify-center gap-1.5 rounded-xl vt-gradient vt-gradient-hover px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-all"
           >
             <Radio className="h-3.5 w-3.5" />
-            Find Nearest Approaching Bus to Me
+            Nearest Bus
           </button>
         </div>
 
-        {/* Nearest Approaching Buses Result */}
+        {/* Sticky Approaching Buses Result */}
         {(nearestLoading || nearestData || nearestError) && (
           <div
             ref={nearestCardRef}
-            className="sticky top-0 z-10 rounded-2xl border border-[#E5E7EB] bg-white p-3.5 space-y-2.5 shadow-sm"
+            className="sticky top-0 z-10 rounded-2xl border border-slate-200/90 bg-white/98 backdrop-blur-md p-3 space-y-2 shadow-sm"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
-                Approaching {nearestData?.stop.name ?? selectedStop?.name ?? 'Stop'}
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[#0F172A] truncate">
+                {nearestData?.stop.name ?? selectedStop?.name ?? 'Stop'}
               </span>
               {nearestData?.stop.distanceFromYouMeters !== undefined && (
-                <span className="text-[11px] font-medium text-[#5C6472]">
-                  {formatDistance(nearestData.stop.distanceFromYouMeters)} walk
+                <span className="font-mono-tabular text-[10px] font-semibold text-[#64748B] shrink-0">
+                  {formatDistance(nearestData.stop.distanceFromYouMeters)}
                 </span>
               )}
             </div>
 
             {nearestLoading && (
-              <div className="flex items-center gap-2 py-2 text-xs text-[#5C6472]">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Checking directional bus ETAs…
+              <div className="flex items-center gap-2 py-1 text-xs text-[#64748B]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+                Calculating ETAs…
               </div>
             )}
 
             {nearestError && (
-              <div className="text-xs font-medium text-rose-700 bg-rose-50 rounded-lg px-3 py-2">
+              <div className="text-xs font-medium text-rose-700 bg-rose-50 rounded-lg px-2.5 py-1.5">
                 {nearestError}
               </div>
             )}
 
             {!nearestLoading && nearestData && nearestData.buses.length === 0 && (
-              <div className="rounded-xl bg-[#F6F7F9] px-3 py-2.5 text-xs text-[#5C6472]">
-                No approaching bus ahead of this stop right now (buses that already passed are
-                filtered out).
+              <div className="rounded-xl bg-[#F8FAFC] px-2.5 py-2 text-[11px] text-[#64748B]">
+                No bus ahead on this direction yet.
               </div>
             )}
 
@@ -270,91 +278,63 @@ export function RoutesExplorerPanel({
                     key={bus.busId}
                     type="button"
                     onClick={() => onSelectBusOnMap(bus.busId)}
-                    className="w-full flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] px-3 py-2 text-left transition-colors"
+                    className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] hover:border-[#2563EB] px-2.5 py-2 text-left transition-colors"
                   >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-tabular text-xs font-bold text-[#111318]">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono-tabular text-xs font-bold text-[#0F172A]">
                           {bus.plateNumber}
                         </span>
                         <TelemetryBadge source={bus.source} compact />
                       </div>
-                      <div className="text-[11px] text-[#5C6472]">
-                        {formatDistance(bus.distanceMeters)} away ·{' '}
+                      <div className="text-[10px] text-[#64748B]">
+                        {formatDistance(bus.distanceMeters)} ·{' '}
                         {bus.geofenceStatus === 'AT_STOP'
-                          ? 'Boarding now'
+                          ? 'At stop'
                           : bus.geofenceStatus === 'APPROACHING'
-                            ? 'Stopping soon'
+                            ? 'Arriving'
                             : 'En route'}
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {bus.etaModel === 'ml' && (
-                          <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-emerald-800">
-                            ML ETA
-                          </span>
-                        )}
-                        {bus.etaModel === 'ewma' && (
-                          <span className="rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-amber-800">
-                            EWMA
-                          </span>
-                        )}
-                        <span className="font-mono-tabular text-sm font-extrabold text-[#0F9D58]">
-                          {formatEta(effectiveEtaSec)}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {bus.etaModel === 'ml' && (
+                        <span className="rounded-full bg-violet-50 border border-violet-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-[#7C3AED]">
+                          ML
                         </span>
-                      </div>
-                      <div className="text-[10px] text-[#5C6472]">ETA</div>
+                      )}
+                      {bus.etaModel === 'ewma' && (
+                        <span className="rounded-full bg-cyan-50 border border-cyan-200 px-1.5 py-0.5 font-mono-tabular text-[9px] font-bold text-cyan-700">
+                          EWMA
+                        </span>
+                      )}
+                      <span className="font-mono-tabular text-sm font-extrabold text-[#2563EB]">
+                        {formatEta(effectiveEtaSec)}
+                      </span>
                     </div>
                   </button>
                 );
               })}
+
             {!nearestLoading &&
               nearestData &&
               routeEtaHorizon &&
               routeEtaHorizon.stopId === selectedStop?.id &&
               routeEtaHorizon.remainingStops > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
-                  <span className="text-[#5C6472]">
-                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
+                <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-[#F8FAFC] px-2.5 py-1.5 text-[10px]">
+                  <span className="text-[#64748B]">
+                    To terminus ({routeEtaHorizon.remainingStops} stops)
                   </span>
-                  <span className="font-mono-tabular font-bold text-[#111318]">
-                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
-                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
+                  <span className="font-mono-tabular font-bold text-[#0F172A]">
+                    ~{routeEtaHorizon.totalMinutes}m ·{' '}
+                    <span className="uppercase text-[#7C3AED]">{routeEtaHorizon.modelUsed}</span>
                   </span>
                 </div>
               )}
           </div>
         )}
 
-        {/* Active Live Vehicles on Route */}
-        {liveBusesOnLine.length > 0 && (
-          <div className="text-[11px] font-medium text-[#5C6472] px-1">
-            <span className="font-bold text-[#111318]">{liveBusesOnLine.length}</span> tracked{' '}
-            {liveBusesOnLine.length === 1 ? 'bus' : 'buses'} active on corridor
-            {!nearestLoading &&
-              nearestData &&
-              routeEtaHorizon &&
-              routeEtaHorizon.stopId === selectedStop?.id &&
-              routeEtaHorizon.remainingStops > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-[11px]">
-                  <span className="text-[#5C6472]">
-                    Ride to terminus ({routeEtaHorizon.remainingStops} stops)
-                  </span>
-                  <span className="font-mono-tabular font-bold text-[#111318]">
-                    ~{routeEtaHorizon.totalMinutes} min ·{' '}
-                    <span className="uppercase text-[#0F9D58]">{routeEtaHorizon.modelUsed}</span>
-                  </span>
-                </div>
-              )}
-          </div>
-        )}
-
-        {/* Stop-by-Stop Timeline */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-3.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472] mb-2.5">
-            Stops ({stops.length}) — Tap any stop for live bus ETA
-          </div>
+        {/* Stop Timeline */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3">
           <div className="space-y-0">
             {stops.map((stop, idx) => {
               const isPicked = selectedStop?.id === stop.id;
@@ -364,39 +344,37 @@ export function RoutesExplorerPanel({
                   key={`${stop.id}-${idx}`}
                   type="button"
                   onClick={() => onSelectStop(stop)}
-                  className={`w-full flex items-stretch gap-3 text-left rounded-lg px-2 py-1.5 transition-colors ${
-                    isPicked ? 'bg-[#F5B800]/20' : 'hover:bg-[#F6F7F9]'
+                  className={`cv-auto w-full flex items-stretch gap-3 text-left rounded-lg px-2 py-1 transition-colors ${
+                    isPicked ? 'bg-blue-50/80' : 'hover:bg-[#F8FAFC]'
                   }`}
                 >
-                  <div className="flex flex-col items-center pt-1">
+                  <div className="flex flex-col items-center pt-1.5">
                     <span
                       className={`h-2.5 w-2.5 rounded-full shrink-0 border-2 ${
                         isPicked
-                          ? 'border-[#111318] bg-[#F5B800]'
+                          ? 'border-[#2563EB] bg-[#22D3EE]'
                           : idx === 0
-                            ? 'border-[#0F9D58] bg-[#0F9D58]'
+                            ? 'border-emerald-500 bg-emerald-500'
                             : isLast
-                              ? 'border-[#111318] bg-[#111318]'
-                              : 'border-[#9CA3AF] bg-white'
+                              ? 'border-[#0F172A] bg-[#0F172A]'
+                              : 'border-slate-300 bg-white'
                       }`}
                     />
-                    {!isLast && <span className="w-[2px] flex-1 bg-[#E5E7EB] mt-1" />}
+                    {!isLast && <span className="w-[2px] flex-1 bg-slate-200/80 mt-1" />}
                   </div>
-                  <div className="min-w-0 flex-1 pb-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-xs truncate ${
-                          isPicked || idx === 0 || isLast
-                            ? 'font-bold text-[#111318]'
-                            : 'font-medium text-[#2B313B]'
-                        }`}
-                      >
-                        {stop.name}
-                      </span>
-                      <span className="font-mono-tabular text-[10px] text-[#8E96A4] shrink-0">
-                        #{idx + 1}
-                      </span>
-                    </div>
+                  <div className="min-w-0 flex-1 pb-2 flex items-center justify-between gap-2">
+                    <span
+                      className={`text-xs truncate ${
+                        isPicked || idx === 0 || isLast
+                          ? 'font-bold text-[#0F172A]'
+                          : 'font-medium text-slate-700'
+                      }`}
+                    >
+                      {stop.name}
+                    </span>
+                    <span className="font-mono-tabular text-[10px] text-[#94A3B8] shrink-0">
+                      {idx + 1}
+                    </span>
                   </div>
                 </button>
               );
@@ -408,121 +386,85 @@ export function RoutesExplorerPanel({
   }
 
   return (
-    <div className="space-y-3">
-      {/* Search Bar */}
+    <div className="space-y-2.5">
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5C6472]" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#94A3B8]" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search route 56, Shiromeda, Megenagna, Bole…"
-          className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] pl-9 pr-3.5 py-2.5 text-xs font-medium text-[#111318] placeholder:text-[#8E96A4] focus:border-[#111318] focus:bg-white focus:outline-none"
+          placeholder="Search bus line or stop…"
+          className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] pl-8.5 pr-3 py-2 text-xs font-medium text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:bg-white focus:outline-none"
         />
       </div>
 
-      {/* Operator Filter Pills */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-        <button
-          type="button"
-          onClick={() => setOperatorFilter('ALL')}
-          className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition-colors ${
-            operatorFilter === 'ALL'
-              ? 'border-[#111318] bg-[#111318] text-white'
-              : 'border-[#E5E7EB] bg-white text-[#5C6472] hover:text-[#111318]'
-          }`}
-        >
-          All ({counts.total})
-        </button>
-        <button
-          type="button"
-          onClick={() => setOperatorFilter('Anbessa')}
-          className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition-colors ${
-            operatorFilter === 'Anbessa'
-              ? 'border-[#1779C2] bg-[#1779C2] text-white'
-              : 'border-[#E5E7EB] bg-white text-[#1779C2] hover:bg-[#EEF6FC]'
-          }`}
-        >
-          Anbessa ({counts.anbessa})
-        </button>
-        <button
-          type="button"
-          onClick={() => setOperatorFilter('Sheger')}
-          className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition-colors ${
-            operatorFilter === 'Sheger'
-              ? 'border-[#E11D48] bg-[#E11D48] text-white'
-              : 'border-[#E5E7EB] bg-white text-[#E11D48] hover:bg-[#FFF1F4]'
-          }`}
-        >
-          Sheger ({counts.sheger})
-        </button>
-        <button
-          type="button"
-          onClick={() => setOperatorFilter('Green Addis')}
-          className={`rounded-xl border px-2 py-1.5 text-[11px] font-bold transition-colors ${
-            operatorFilter === 'Green Addis'
-              ? 'border-[#059669] bg-[#059669] text-white'
-              : 'border-[#E5E7EB] bg-white text-[#059669] hover:bg-[#ECFDF5]'
-          }`}
-        >
-          Green ({counts.greenAddis})
-        </button>
+      {/* Minimal Operator Filter Chips */}
+      <div className="grid grid-cols-4 gap-1">
+        {(
+          [
+            { key: 'ALL', label: `All ${counts.total}` },
+            { key: 'Anbessa', label: `Anb ${counts.anbessa}` },
+            { key: 'Sheger', label: `Shg ${counts.sheger}` },
+            { key: 'Green Addis', label: `Grn ${counts.greenAddis}` },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setOperatorFilter(item.key)}
+            className={`rounded-xl border px-1.5 py-1.5 text-[10px] font-bold transition-colors truncate ${
+              operatorFilter === item.key
+                ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                : 'border-slate-200/80 bg-white text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
-      {/* Route List */}
+      {/* Virtualized Route List */}
       <div className="space-y-1.5">
         {filteredRoutes.slice(0, 80).map((route) => {
-          const liveCount = positions.filter((p) => routeCodesMatch(p.routeCode, route.code)).length;
+          const liveCount = liveCountByRouteCode.get(route.code) ?? 0;
           return (
             <button
               key={route.id}
               type="button"
               onClick={() => onSelectRoute(route)}
-              className="w-full flex items-center gap-3 rounded-xl border border-[#E5E7EB] bg-white hover:border-[#111318] p-2.5 text-left transition-all"
+              className="cv-auto w-full flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white hover:border-[#2563EB]/60 p-2 text-left transition-colors"
             >
               <span
-                className="flex h-9 min-w-[42px] items-center justify-center rounded-lg px-1.5 font-mono-tabular text-xs font-extrabold text-white shrink-0"
+                className="flex h-8 min-w-[38px] items-center justify-center rounded-lg px-1.5 font-mono-tabular text-xs font-extrabold text-white shrink-0"
                 style={{ backgroundColor: route.color }}
               >
                 {route.routeNumber}
               </span>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-[#111318] truncate">{route.name}</span>
-                </div>
-                <div className="flex items-center gap-2 mt-0.5 text-[11px] text-[#5C6472]">
-                  <span className="font-mono-tabular">{route.code}</span>
-                  <span>·</span>
+                <div className="text-xs font-bold text-[#0F172A] truncate">{route.name}</div>
+                <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-[#64748B] font-mono-tabular">
                   <span>{route.distanceKm.toFixed(1)} km</span>
                   <span>·</span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <Clock className="h-3 w-3" /> {route.headwayMinutes}m
-                  </span>
+                  <span>{route.headwayMinutes}m</span>
                 </div>
               </div>
 
               {liveCount > 0 ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 shrink-0">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200/80 px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-emerald-700 shrink-0">
                   <BusIcon className="h-3 w-3" />
                   {liveCount}
                 </span>
               ) : (
-                <MapPin className="h-4 w-4 text-[#9CA3AF] shrink-0" />
+                <MapPin className="h-3.5 w-3.5 text-slate-300 shrink-0" />
               )}
             </button>
           );
         })}
 
-        {filteredRoutes.length > 80 && (
-          <div className="py-2 text-center text-[11px] text-[#5C6472]">
-            Showing top 80 of {filteredRoutes.length} routes. Refine search to narrow down.
-          </div>
-        )}
-
         {filteredRoutes.length === 0 && (
-          <div className="rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-5 text-center text-xs text-[#5C6472]">
-            No Addis Ababa bus route matches "{search}".
+          <div className="rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-4 text-center text-xs text-[#64748B]">
+            No line matches "{search}".
           </div>
         )}
       </div>

@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import {
   Activity,
-  Compass,
   Layers,
   LocateFixed,
   Navigation,
@@ -107,8 +106,8 @@ function createBusMarkerHtml(
   const sourceMeta = TELEMETRY_SOURCE_META[pos.source];
   const isLive = !pos.isSimulated;
   const isFailover = pos.source === 'TICKETER_FAILOVER';
-  const ringColor = isFailover ? '#D97706' : isLive ? '#0F9D58' : '#64748B';
-  const borderColor = isSelected ? '#F5B800' : isLive ? ringColor : '#FFFFFF';
+  const ringColor = isFailover ? '#F59E0B' : isLive ? '#10B981' : '#94A3B8';
+  const borderColor = isSelected ? '#22D3EE' : isLive ? ringColor : '#FFFFFF';
 
   return `
     <div style="position:relative;width:54px;height:38px;display:flex;align-items:center;justify-content:center;cursor:pointer;">
@@ -122,12 +121,12 @@ function createBusMarkerHtml(
         display:flex;
         align-items:center;
         gap:4px;
-        background:${isSelected ? '#111318' : operatorColor};
+        background:${isSelected ? '#0F172A' : operatorColor};
         color:#FFFFFF;
         border:2px solid ${borderColor};
         border-radius:9999px;
         padding:3px 7px;
-        box-shadow:0 4px 12px rgba(17,19,24,0.28);
+        box-shadow:0 6px 16px rgba(15,23,42,0.25);
         font-family:'JetBrains Mono',monospace;
         font-size:11px;
         font-weight:700;
@@ -137,19 +136,19 @@ function createBusMarkerHtml(
       ">
         <span data-vt-arrow="1" style="display:inline-flex;transform:rotate(${Math.round(headingDeg)}deg);">
           <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
-            <path d="M6 1L10.5 10.5L6 8.3L1.5 10.5L6 1Z" fill="${isSelected ? '#F5B800' : '#FFFFFF'}"/>
+            <path d="M6 1L10.5 10.5L6 8.3L1.5 10.5L6 1Z" fill="${isSelected ? '#22D3EE' : '#FFFFFF'}"/>
           </svg>
         </span>
         <span>${shortCode}</span>
         ${
           pos.isSimulated
             ? `<span style="background:rgba(255,255,255,0.22);border-radius:4px;padding:1px 3px;font-size:8px;letter-spacing:0.03em;">SIM</span>`
-            : `<span style="width:6px;height:6px;border-radius:9999px;background:${isFailover ? '#FFC400' : '#6EE7B7'};display:inline-block;"></span>`
+            : `<span style="width:6px;height:6px;border-radius:9999px;background:${isFailover ? '#FBBF24' : '#34D399'};display:inline-block;"></span>`
         }
       </div>
       ${
         isFailover
-          ? `<div style="position:absolute;top:-5px;right:2px;background:#D97706;color:#fff;font-size:8px;font-weight:700;padding:1px 4px;border-radius:4px;border:1px solid #fff;">${sourceMeta.shortLabel}</div>`
+          ? `<div style="position:absolute;top:-5px;right:2px;background:#F59E0B;color:#fff;font-size:8px;font-weight:700;padding:1px 4px;border-radius:4px;border:1px solid #fff;">${sourceMeta.shortLabel}</div>`
           : ''
       }
     </div>
@@ -246,6 +245,7 @@ export function AddisMap({
   callbacksRef.current = { onSelectBus, onSelectStop, onSelectTerminal };
 
   const [layerStyle, setLayerStyle] = useState<MapStyleKey>('liberty');
+  const [layersOpen, setLayersOpen] = useState(false);
   const [zoomLevel, setZoomLevel] = useState(12.8);
   const [roadLockLabOpen, setRoadLockLabOpen] = useState(false);
   const [showRawGps, setShowRawGps] = useState(false);
@@ -279,9 +279,30 @@ export function AddisMap({
     routeColor: '#1779C2',
   });
 
+  const routeByCodeMap = useMemo(() => {
+    const map = new Map<string, BusRoute>();
+    for (const r of routes) {
+      map.set(r.code.toUpperCase(), r);
+      map.set(r.routeNumber.toUpperCase(), r);
+    }
+    return map;
+  }, [routes]);
+
+  const findRouteByCode = useCallback(
+    (code: string | undefined): BusRoute | undefined => {
+      if (!code) return undefined;
+      const upper = code.trim().toUpperCase();
+      return (
+        routeByCodeMap.get(upper) ??
+        routes.find((r) => routeCodesMatch(r.code, code))
+      );
+    },
+    [routeByCodeMap, routes],
+  );
+
   const getPolylineIndexFor = useCallback(
     (routeCode: string, direction: BusDirection): RoutePolylineIndex | null => {
-      const route = routes.find((r) => routeCodesMatch(r.code, routeCode));
+      const route = findRouteByCode(routeCode);
       if (!route) return null;
       const key = `${route.code}:${direction}`;
       const cached = polylineCacheRef.current.get(key);
@@ -292,7 +313,7 @@ export function AddisMap({
       polylineCacheRef.current.set(key, idx);
       return idx;
     },
-    [routes],
+    [findRouteByCode],
   );
 
   // Active corridor polyline for Road-Lock demo (selected route or curved Addis fallback)
@@ -365,10 +386,10 @@ export function AddisMap({
         source: SRC_TRIP_WALK,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': '#111318',
+          'line-color': '#0F172A',
           'line-width': 3.5,
           'line-dasharray': [2, 2],
-          'line-opacity': 0.82,
+          'line-opacity': 0.78,
         },
       });
     }
@@ -497,14 +518,14 @@ export function AddisMap({
         <div style="
           display:inline-flex;align-items:center;gap:5px;
           background:rgba(255,255,255,0.95);
-          border:1px solid #D1D5DB;
+          border:1px solid #E2E8F0;
           border-radius:8px;
           padding:2px 7px;
-          box-shadow:0 2px 6px rgba(17,19,24,0.14);
-          font-size:10px;font-weight:700;color:#111318;
+          box-shadow:0 2px 8px rgba(15,23,42,0.12);
+          font-size:10px;font-weight:700;color:#0F172A;
           white-space:nowrap;
         ">
-          <span style="width:7px;height:7px;border-radius:2px;background:#F5B800;border:1px solid #111318;flex-shrink:0;"></span>
+          <span style="width:7px;height:7px;border-radius:2px;background:#2563EB;border:1px solid #FFFFFF;box-shadow:0 0 0 1px #2563EB;flex-shrink:0;"></span>
           <span>${shortName}</span>
         </div>
       `;
@@ -611,8 +632,8 @@ export function AddisMap({
       const isDest = idx === stops.length - 1;
       const isPicked = selectedStop?.id === stop.id;
       const size = isPicked ? 16 : isOrigin || isDest ? 14 : 10;
-      const fill = isPicked ? '#F5B800' : isOrigin ? '#0F9D58' : isDest ? '#111318' : color;
-      const ring = isPicked ? '#111318' : '#FFFFFF';
+      const fill = isPicked ? '#2563EB' : isOrigin ? '#10B981' : isDest ? '#0F172A' : color;
+      const ring = isPicked ? '#22D3EE' : '#FFFFFF';
 
       const el = document.createElement('div');
       el.className = 'vt-stop-marker';
@@ -734,14 +755,14 @@ export function AddisMap({
         makePin(
           leg.fromStop.lat,
           leg.fromStop.lng,
-          idx <= 1 ? '#0F9D58' : '#F5B800',
-          '#111318',
+          idx <= 1 ? '#10B981' : '#7C3AED',
+          '#0F172A',
           `<strong>${idx <= 1 ? 'Board' : 'Transfer to'} ${leg.routeCode ?? ''}</strong><br/>${leg.fromStop.name}`,
         );
         makePin(
           leg.toStop.lat,
           leg.toStop.lng,
-          '#111318',
+          '#0F172A',
           '#FFFFFF',
           `<strong>Alight</strong><br/>${leg.toStop.name}`,
         );
@@ -838,11 +859,11 @@ export function AddisMap({
     const nowMs = Date.now();
 
     for (const pos of visiblePositions) {
-      const route = routes.find((r) => routeCodesMatch(r.code, pos.routeCode));
+      const route = findRouteByCode(pos.routeCode);
       const rcUpper = (pos.routeCode ?? '').toUpperCase();
       const operatorColor =
         route?.color ??
-        (rcUpper.startsWith('SH') ? '#E11D48' : rcUpper.startsWith('V-') ? '#059669' : '#1779C2');
+        (rcUpper.startsWith('SH') ? '#E11D48' : rcUpper.startsWith('V-') ? '#059669' : '#2563EB');
       const shortCode = route?.routeNumber ?? (pos.routeCode ?? '').replace(/^(AB|SH)/i, '');
       const isSelected = selectedBusId === pos.busId;
       const routeKey = `${pos.routeCode}:${pos.direction}`;
@@ -981,7 +1002,7 @@ export function AddisMap({
     simTrackerRef.current = tracker;
     rawGpsPointsRef.current = [];
 
-    const el = createDirectionalPuckElement('Y-56', '#111318');
+    const el = createDirectionalPuckElement('Y-56', '#0F172A');
     const simMarker = new maplibregl.Marker({
       element: el,
       rotationAlignment: 'map',
@@ -1156,129 +1177,106 @@ export function AddisMap({
     <div className="relative h-full w-full overflow-hidden">
       <div ref={containerRef} className="h-full w-full z-0" />
 
-      {/* Crisp Floating Cartographic Controls (Right side; zero API key OpenFreeMap + Esri Satellite) */}
+      {/* Unified Compact Map Controls (Collapsed by default to keep map clean) */}
       <div className="pointer-events-auto absolute right-2.5 top-[184px] md:top-auto md:bottom-8 z-[450] flex flex-col items-end gap-2">
-        <div className="inline-flex flex-wrap justify-end rounded-xl border border-[#E5E7EB] bg-white/95 backdrop-blur-xs p-1 shadow-md gap-0.5">
+        <div className="flex items-center gap-1.5">
+          {layersOpen && (
+            <div className="inline-flex items-center rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-1 shadow-lg gap-0.5">
+              {(
+                [
+                  { key: 'liberty', label: '3D' },
+                  { key: 'bright', label: 'Light' },
+                  { key: 'dark', label: 'Dark' },
+                  { key: 'satellite', label: 'Sat' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => {
+                    setLayerStyle(opt.key);
+                    setLayersOpen(false);
+                  }}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition-colors ${
+                    layerStyle === opt.key
+                      ? 'bg-[#2563EB] text-white'
+                      : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
-            onClick={() => setLayerStyle('liberty')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
-              layerStyle === 'liberty'
-                ? 'bg-[#111318] text-[#F5B800]'
-                : 'text-[#5C6472] hover:text-[#111318]'
+            onClick={() => setLayersOpen((v) => !v)}
+            title="Map style layers"
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-md backdrop-blur-md transition-colors ${
+              layersOpen
+                ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                : 'border-slate-200/90 bg-white/95 text-[#0F172A] hover:bg-slate-50'
             }`}
           >
-            <Compass className="h-3.5 w-3.5" />
-            Street 3D
-          </button>
-          <button
-            type="button"
-            onClick={() => setLayerStyle('bright')}
-            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
-              layerStyle === 'bright'
-                ? 'bg-[#111318] text-white'
-                : 'text-[#5C6472] hover:text-[#111318]'
-            }`}
-          >
-            Light
-          </button>
-          <button
-            type="button"
-            onClick={() => setLayerStyle('dark')}
-            className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
-              layerStyle === 'dark'
-                ? 'bg-[#111318] text-white'
-                : 'text-[#5C6472] hover:text-[#111318]'
-            }`}
-          >
-            Night
-          </button>
-          <button
-            type="button"
-            onClick={() => setLayerStyle('satellite')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors ${
-              layerStyle === 'satellite'
-                ? 'bg-[#111318] text-white'
-                : 'text-[#5C6472] hover:text-[#111318]'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            Satellite
+            <Layers className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setRoadLockLabOpen((v) => !v)}
+          title="GPS Road-Lock preview"
+          className={`flex h-9 w-9 items-center justify-center rounded-xl border shadow-md backdrop-blur-md transition-colors ${
+            roadLockLabOpen || simulatingDrive || showRawGps
+              ? 'border-[#7C3AED] bg-[#7C3AED] text-white'
+              : 'border-slate-200/90 bg-white/95 text-[#0F172A] hover:bg-slate-50'
+          }`}
+        >
+          <Activity className="h-4 w-4" />
+        </button>
+
+        {onRequestLocate && (
           <button
             type="button"
-            onClick={() => setRoadLockLabOpen((v) => !v)}
-            title="Inspect raw noisy GPS vs. Yango road-locked curve interpolation"
-            className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-[11px] font-bold shadow-md transition-colors ${
-              roadLockLabOpen || simulatingDrive || showRawGps
-                ? 'border-[#111318] bg-[#111318] text-[#F5B800]'
-                : 'border-[#E5E7EB] bg-white/95 text-[#111318] hover:bg-[#F6F7F9]'
-            }`}
+            onClick={onRequestLocate}
+            title="Center on my location"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white/95 text-[#0F172A] shadow-md backdrop-blur-md hover:bg-slate-50 transition-colors"
           >
-            <Activity className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Road-Lock Lab</span>
+            <LocateFixed className="h-4 w-4" />
           </button>
-          {onRequestLocate && (
-            <button
-              type="button"
-              onClick={onRequestLocate}
-              title="Center on my location"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white/95 text-[#111318] shadow-md hover:bg-[#F6F7F9] transition-colors"
-            >
-              <LocateFixed className="h-4 w-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleResetView}
-            title="Reset to Addis Ababa overview"
-            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white/95 text-[#111318] shadow-md hover:bg-[#F6F7F9] transition-colors"
-          >
-            <RotateCcw className="h-4 w-4" />
-          </button>
-        </div>
+        )}
+
+        <button
+          type="button"
+          onClick={handleResetView}
+          title="Reset Addis Ababa view"
+          className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white/95 text-[#0F172A] shadow-md backdrop-blur-md hover:bg-slate-50 transition-colors"
+        >
+          <RotateCcw className="h-4 w-4" />
+        </button>
       </div>
 
-      {/* Collapsible Yango Road-Lock Verification Strip */}
+      {/* On-Demand Compact GPS Road-Lock Diagnostic Strip */}
       {roadLockLabOpen && (
         <div
-          className={`pointer-events-auto absolute z-[450] left-2.5 right-2.5 sm:right-auto bottom-[225px] md:bottom-6 ${
-            hasLeftRailOffset ? 'md:left-[416px]' : 'md:left-4'
-          } max-w-[430px] rounded-2xl border border-[#E5E7EB] bg-white/95 p-3 shadow-xl backdrop-blur-xs space-y-2`}
+          className={`pointer-events-auto absolute z-[450] left-2.5 right-2.5 sm:right-auto bottom-[155px] md:bottom-6 ${
+            hasLeftRailOffset ? 'md:left-[396px]' : 'md:left-4'
+          } max-w-[360px] rounded-2xl border border-slate-200/90 bg-white/95 p-2.5 shadow-xl backdrop-blur-md space-y-2`}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#111318]">
-              Yango 60fps Polyline Tracker Lab
-            </span>
-            <button
-              type="button"
-              onClick={() => setFollowSimBus((v) => !v)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-colors ${
-                followSimBus
-                  ? 'border-[#111318] bg-[#111318] text-white'
-                  : 'border-[#E5E7EB] bg-white text-[#5C6472]'
-              }`}
-            >
-              <Navigation className="h-3 w-3" />
-              Follow Bus
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={() => setShowRawGps((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+              title="Toggle raw GPS dots"
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                 showRawGps
-                  ? 'border-rose-300 bg-rose-50 text-rose-800'
-                  : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#111318]'
+                  ? 'border-rose-300 bg-rose-50 text-rose-700'
+                  : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
               }`}
             >
-              <Radio className="h-3.5 w-3.5" />
-              Show Raw Noisy GPS
+              <Radio className="h-3 w-3" />
+              Raw GPS
             </button>
 
             <button
@@ -1287,28 +1285,35 @@ export function AddisMap({
                 if (!simulatingDrive) setShowRawGps(true);
                 setSimulatingDrive((v) => !v);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
                 simulatingDrive
-                  ? 'bg-rose-600 text-white hover:bg-rose-700'
-                  : 'bg-[#F5B800] text-[#111318] hover:bg-[#E5AC00]'
+                  ? 'bg-rose-600 text-white'
+                  : 'vt-gradient text-white'
               }`}
             >
-              {simulatingDrive ? (
-                <Square className="h-3 w-3" />
-              ) : (
-                <Play className="h-3 w-3" />
-              )}
-              {simulatingDrive ? 'Stop Noisy Drive' : 'Start Simulated Noisy Drive'}
+              {simulatingDrive ? <Square className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+              {simulatingDrive ? 'Stop' : 'Sim Drive'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFollowSimBus((v) => !v)}
+              title="Follow simulated bus"
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                followSimBus
+                  ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                  : 'border-slate-200 bg-white text-[#64748B]'
+              }`}
+            >
+              <Navigation className="h-3 w-3" />
             </button>
           </div>
 
           {simPose && (
-            <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[11px] text-[#5C6472] pt-0.5">
-              <span>{simPose.speedKmh.toFixed(1)} km/h</span>
-              <span>·</span>
-              <span>drift snapped: {simPose.lateralErrorM.toFixed(1)}m</span>
-              <span>·</span>
-              <span className="rounded bg-[#F6F7F9] px-1.5 py-0.5 font-bold text-[#111318]">
+            <div className="flex items-center justify-between font-mono-tabular text-[11px] text-[#64748B] px-1">
+              <span>{simPose.speedKmh.toFixed(0)} km/h</span>
+              <span>±{simPose.lateralErrorM.toFixed(1)}m snap</span>
+              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-semibold text-[#2563EB]">
                 {simPose.mode}
               </span>
             </div>

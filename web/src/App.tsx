@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bus as BusIcon,
   Loader2,
@@ -9,9 +9,12 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
-import { BrandMark, RoleBadge } from './components/common/BrandMark';
-import { ProfileModal } from './components/common/ProfileModal';
+import { BrandLockup } from './components/common/BrandMark';
 import { RiderShell } from './components/rider/RiderShell';
+
+const ProfileModal = lazy(() =>
+  import('./components/common/ProfileModal').then((m) => ({ default: m.ProfileModal })),
+);
 
 const CrewCockpit = lazy(() =>
   import('./components/crew/CrewCockpit').then((m) => ({ default: m.CrewCockpit })),
@@ -113,6 +116,8 @@ export function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [locationToast, setLocationToast] = useState<string | null>(null);
 
+  const routesRef = useRef<BusRoute[]>([]);
+  routesRef.current = routes;
   const socketClientRef = useRef<VelocitySocketClient | null>(null);
   if (!socketClientRef.current) {
     socketClientRef.current = new VelocitySocketClient();
@@ -190,7 +195,7 @@ export function App() {
           });
         } else {
           // Baseline gateway fallback: subscribe directly to primary route(s)
-          const synced = routes.filter((r) => r.apiSynced).slice(0, 6);
+          const synced = routesRef.current.filter((r) => r.apiSynced).slice(0, 6);
           const fallbackCodes = synced.length > 0 ? synced.map((r) => r.code) : ['56', 'AB056'];
           for (const code of fallbackCodes) {
             const ack = await client.subscribeRoute(code);
@@ -281,7 +286,7 @@ export function App() {
       onAdminFleetHealth: (snap) => setFleetSnapshot(snap),
       onAdminAlert: (alert) => setAdminAlerts((prev) => [alert, ...prev].slice(0, 40)),
     });
-  }, [token, user?.role, routes]);
+  }, [token, user?.role]);
 
   // Resubscribe when focusing a specific route
   useEffect(() => {
@@ -343,7 +348,7 @@ export function App() {
     return () => clearTimeout(t);
   }, [locationToast]);
 
-  const positions = [...positionsMap.values()];
+  const positions = useMemo(() => [...positionsMap.values()], [positionsMap]);
 
   const queryNearestBuses = useCallback(
     async (route: BusRoute, dir: BusDirection, stop?: Stop | null) => {
@@ -415,26 +420,32 @@ export function App() {
     [positions, userLocation],
   );
 
-  const handleSelectRoute = (route: BusRoute | null) => {
+  const handleSelectRoute = useCallback((route: BusRoute | null) => {
     setSelectedRoute(route);
     setSelectedStop(null);
     setNearestData(null);
     setNearestError(null);
-  };
+  }, []);
 
-  const handleChangeDirection = (dir: BusDirection) => {
-    setSelectedDirection(dir);
-    if (selectedRoute) {
-      void queryNearestBuses(selectedRoute, dir, selectedStop);
-    }
-  };
+  const handleChangeDirection = useCallback(
+    (dir: BusDirection) => {
+      setSelectedDirection(dir);
+      if (selectedRoute) {
+        void queryNearestBuses(selectedRoute, dir, selectedStop);
+      }
+    },
+    [queryNearestBuses, selectedRoute, selectedStop],
+  );
 
-  const handleSelectStop = (stop: Stop) => {
-    setSelectedStop(stop);
-    if (selectedRoute) {
-      void queryNearestBuses(selectedRoute, selectedDirection, stop);
-    }
-  };
+  const handleSelectStop = useCallback(
+    (stop: Stop) => {
+      setSelectedStop(stop);
+      if (selectedRoute) {
+        void queryNearestBuses(selectedRoute, selectedDirection, stop);
+      }
+    },
+    [queryNearestBuses, selectedRoute, selectedDirection],
+  );
 
   const handleClearPromoteEvent = useCallback(() => {
     setPromoteEvent(null);
@@ -483,80 +494,72 @@ export function App() {
   const canAccessAdmin = user?.role === 'admin';
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[#F4F5F7]">
-      {/* Crisp Top App Bar */}
-      <header className="z-[600] flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[#E5E7EB] bg-white px-3 sm:px-5">
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 shrink-0">
-          <span className="shrink-0">
-            <BrandMark size={30} />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="font-display text-sm font-extrabold tracking-tight text-[#111318] whitespace-nowrap hidden sm:inline">
-                VelocityTrack
-              </span>
-              <span className="hidden md:inline-block rounded bg-[#F6F7F9] border border-[#E5E7EB] px-1.5 py-0.5 text-[10px] font-bold text-[#5C6472]">
-                ADDIS ABABA
-              </span>
-            </div>
-          </div>
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#F8FAFC]">
+      {/* Minimal Frosted Top Bar */}
+      <header className="z-[600] flex h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3 sm:px-5">
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <BrandLockup size={26} compact />
 
-          {/* Live Socket & Fleet Pill */}
-          <div className="hidden md:flex items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-[#F6F7F9] px-2.5 py-1 text-[11px] font-semibold text-[#111318] ml-2">
+          <div
+            title={
+              socketConnected
+                ? `Live stream · ${positions.length} active buses`
+                : `Reconnecting · ${positions.length} active buses`
+            }
+            className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/80 bg-[#F8FAFC] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-[#0F172A]"
+          >
             <span
-              className={`h-2 w-2 rounded-full ${
-                socketConnected ? 'bg-[#0F9D58]' : 'bg-amber-500 animate-pulse'
+              className={`h-1.5 w-1.5 rounded-full ${
+                socketConnected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
               }`}
             />
-            <span>{socketConnected ? 'Live Stream' : 'Syncing'}</span>
-            <span className="text-[#8E96A4]">·</span>
-            <span className="font-mono-tabular">{positions.length} active</span>
+            <span>{positions.length}</span>
           </div>
         </div>
 
-        {/* Center Workspace Switcher (Role-Gated) */}
-        <nav className="flex items-center gap-0.5 sm:gap-1 rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-1 shrink-0">
+        {/* Center Workspace Switcher */}
+        <nav className="flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-0.5 shrink-0">
           <button
             type="button"
             onClick={() => navigateView('rider')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
+            title="Live Transit Map"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
               activeView === 'rider'
-                ? 'bg-[#111318] text-white'
-                : 'text-[#5C6472] hover:text-[#111318]'
+                ? 'bg-[#0F172A] text-white shadow-xs'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <MapIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Rider Map</span>
-            <span className="sm:hidden">Map</span>
+            <span className="hidden sm:inline">Map</span>
           </button>
 
           <button
             type="button"
             onClick={() => navigateView('driver')}
-            className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
+            title="Driver Broadcast Mode"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
               activeView === 'driver'
-                ? 'bg-[#111318] text-[#F5B800]'
-                : 'text-[#5C6472] hover:text-[#111318]'
+                ? 'bg-[#2563EB] text-white shadow-xs'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             <Radio className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Driver PWA</span>
-            <span className="sm:hidden">Drive</span>
+            <span className="hidden sm:inline">Drive</span>
           </button>
 
           {canAccessCrew && (
             <button
               type="button"
               onClick={() => navigateView('crew')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
+              title="Crew Cockpit"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
                 activeView === 'crew'
-                  ? 'bg-[#111318] text-[#F5B800]'
-                  : 'text-[#5C6472] hover:text-[#111318]'
+                  ? 'bg-[#0F172A] text-[#38BDF8] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <BusIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Crew Cockpit</span>
-              <span className="sm:hidden">Crew</span>
+              <span className="hidden sm:inline">Crew</span>
             </button>
           )}
 
@@ -564,59 +567,55 @@ export function App() {
             <button
               type="button"
               onClick={() => navigateView('admin')}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-bold transition-colors ${
+              title="Fleet Command"
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
                 activeView === 'admin'
-                  ? 'bg-[#111318] text-[#F5B800]'
-                  : 'text-[#5C6472] hover:text-[#111318]'
+                  ? 'bg-[#0F172A] text-[#38BDF8] shadow-xs'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <Shield className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Admin Monitor</span>
-              <span className="sm:hidden">Admin</span>
+              <span className="hidden sm:inline">Admin</span>
             </button>
           )}
         </nav>
 
-        {/* Right User Profile / Guest Sign-In */}
-        <div className="flex items-center gap-2">
+        {/* Right Profile / Auth Trigger */}
+        <div className="flex items-center">
           {user ? (
             <button
               type="button"
               onClick={() => setProfileOpen(true)}
-              className="flex items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F6F7F9] px-2 py-1 transition-colors"
+              title={`${user.name} (${user.role})`}
+              className="flex items-center gap-2 rounded-full border border-slate-200/80 bg-white hover:bg-[#F8FAFC] p-1 sm:pr-2.5 transition-colors"
             >
-              <div className="h-7 w-7 rounded-lg bg-[#111318] text-white overflow-hidden flex items-center justify-center shrink-0">
+              <div className="h-6 w-6 rounded-full vt-gradient text-white overflow-hidden flex items-center justify-center shrink-0">
                 {user.avatarUrl ? (
                   <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
                 ) : (
                   <UserIcon className="h-3.5 w-3.5" />
                 )}
               </div>
-              <div className="hidden lg:block text-left">
-                <div className="text-xs font-bold text-[#111318] leading-tight max-w-[110px] truncate">
-                  {user.name}
-                </div>
-              </div>
-              <div className="hidden sm:block">
-                <RoleBadge role={user.role} />
-              </div>
+              <span className="hidden md:inline text-xs font-semibold text-[#0F172A] max-w-[96px] truncate">
+                {user.name.split(' ')[0]}
+              </span>
             </button>
           ) : (
             <button
               type="button"
               onClick={() => setGuestMode(false)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F5B800] hover:bg-[#E5AC00] px-3 py-1.5 text-xs font-bold text-[#111318]"
+              className="inline-flex items-center gap-1.5 rounded-xl vt-gradient vt-gradient-hover px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-all"
             >
               <LogIn className="h-3.5 w-3.5" />
-              Sign In
+              <span className="hidden sm:inline">Sign In</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Location Toast */}
+      {/* Subtle Floating Toast */}
       {locationToast && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-[1200] rounded-xl bg-[#111318] px-4 py-2 text-xs font-semibold text-white shadow-lg">
+        <div className="pointer-events-none fixed top-15 left-1/2 -translate-x-1/2 z-[1200] rounded-full bg-[#0F172A]/95 backdrop-blur-md px-3.5 py-1.5 text-xs font-medium text-white shadow-lg">
           {locationToast}
         </div>
       )}
@@ -716,12 +715,14 @@ export function App() {
       </main>
 
       {profileOpen && user && (
-        <ProfileModal
-          user={user}
-          onClose={() => setProfileOpen(false)}
-          onUserUpdated={(updated) => setUser(updated)}
-          onSignOut={handleSignOut}
-        />
+        <Suspense fallback={null}>
+          <ProfileModal
+            user={user}
+            onClose={() => setProfileOpen(false)}
+            onUserUpdated={(updated) => setUser(updated)}
+            onSignOut={handleSignOut}
+          />
+        </Suspense>
       )}
     </div>
   );

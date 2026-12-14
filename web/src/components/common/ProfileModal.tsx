@@ -64,15 +64,12 @@ export function ProfileModal({
   return (
     <div className="fixed inset-0 z-[1300] flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4">
       <div className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB]">
-          <div>
-            <h2 className="font-display text-base font-bold text-[#111318]">Account & Profile</h2>
-            <p className="text-xs text-[#5C6472]">Manage your VelocityTrack identity</p>
-          </div>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+          <h2 className="font-display text-sm font-bold text-[#0F172A]">Account</h2>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F6F7F9] text-[#111318] hover:bg-[#E5E7EB] transition-colors"
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-[#64748B] hover:text-[#0F172A] transition-colors"
             aria-label="Close profile"
           >
             <X className="h-4 w-4" />
@@ -133,7 +130,7 @@ export function ProfileModal({
                 type="button"
                 disabled={uploading}
                 onClick={() => void handleUpload()}
-                className="shrink-0 rounded-lg bg-[#111318] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#2B313B] disabled:opacity-50"
+                className="shrink-0 rounded-lg vt-gradient px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
               >
                 {uploading ? 'Uploading...' : 'Save Photo'}
               </button>

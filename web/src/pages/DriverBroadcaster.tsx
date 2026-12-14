@@ -505,26 +505,21 @@ export function DriverBroadcaster({
     pushLog('Injecting ~140m parallel street detour for 5 GPS pings…');
   };
 
+  const [toolsOpen, setToolsOpen] = useState(false);
+
   const isEffectivelyOnline = browserOnline && !simulateOffline;
   const effectiveStatusOffline = !isEffectivelyOnline || queuedCount > 0;
 
   return (
-    <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F4F5F7]">
-      <div className="mx-auto max-w-xl px-3.5 py-4 sm:py-6 space-y-3.5">
-        {/* Top Connection + Wake Lock Status Header */}
-        <div className="rounded-2xl bg-[#111318] text-white p-4 shadow-md space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="rounded-md bg-[#F5B800] px-2 py-0.5 font-mono-tabular text-[10px] font-extrabold text-[#111318]">
-                  DRIVER PWA
-                </span>
-                <span className="text-[11px] font-medium text-[#D1D5DB]">
-                  {canPostToBackend ? 'Live Fleet Link' : 'Sandbox Preview Mode'}
-                </span>
-              </div>
-              <h1 className="font-display text-lg font-extrabold mt-1">
-                Offline-Resilient GPS Broadcaster
+    <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F8FAFC]">
+      <div className="mx-auto max-w-xl px-3.5 py-4 sm:py-6 space-y-3">
+        {/* Clean Minimal Status Header */}
+        <div className="rounded-2xl bg-[#0F172A] text-white p-4 shadow-md space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="h-2.5 w-2.5 rounded-full vt-gradient shrink-0" />
+              <h1 className="font-display text-sm font-bold tracking-tight truncate">
+                Driver Mode
               </h1>
             </div>
 
@@ -532,58 +527,57 @@ export function DriverBroadcaster({
               <button
                 type="button"
                 onClick={onRequireSignIn}
-                className="rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 px-3 py-1.5 text-[11px] font-bold text-[#F5B800] transition-colors"
+                className="rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[11px] font-semibold text-[#38BDF8] transition-colors shrink-0"
               >
-                Sign In Crew
+                Sign In
               </button>
             )}
           </div>
 
-          {/* Prominent Online / Buffering + Wake Lock + GPS Accuracy Strip */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {effectiveStatusOffline ? (
               <span
                 data-testid="driver-status-pill"
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/50 px-3 py-1 font-mono-tabular text-xs font-extrabold text-amber-200"
+                className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 font-mono-tabular text-[11px] font-bold text-amber-200"
               >
                 <WifiOff className="h-3.5 w-3.5 text-amber-300 shrink-0" />
-                OFFLINE · BUFFERING ({queuedCount} {queuedCount === 1 ? 'ping' : 'pings'} saved)
+                Buffered ({queuedCount})
               </span>
             ) : (
               <span
                 data-testid="driver-status-pill"
-                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-3 py-1 font-mono-tabular text-xs font-extrabold text-emerald-200"
+                className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 font-mono-tabular text-[11px] font-bold text-emerald-200"
               >
                 <Wifi className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
-                ONLINE · LIVE
+                Live
               </span>
             )}
 
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white">
-              <Sun className="h-3 w-3 text-[#F5B800]" />
-              Screen Awake:{' '}
-              <strong>
-                {wakeLockStatus === 'active'
-                  ? 'ON'
-                  : wakeLockStatus === 'unsupported'
-                    ? 'Unsupported'
-                    : 'Standby'}
-              </strong>
+            <span
+              title={`Wake Lock: ${wakeLockStatus}`}
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/90"
+            >
+              <Sun className="h-3 w-3 text-[#22D3EE]" />
+              {wakeLockStatus === 'active'
+                ? 'Awake'
+                : wakeLockStatus === 'unsupported'
+                  ? 'No Lock'
+                  : 'Standby'}
             </span>
 
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-mono-tabular text-[11px] font-semibold text-[#D1D5DB]">
-              <Satellite className="h-3 w-3 text-sky-300" />
-              {gpsAccuracyM !== null ? `GPS ±${gpsAccuracyM}m` : 'GPS ready'}
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 font-mono-tabular text-[11px] font-semibold text-slate-300">
+              <Satellite className="h-3 w-3 text-[#38BDF8]" />
+              {gpsAccuracyM !== null ? `±${gpsAccuracyM}m` : 'GPS'}
             </span>
           </div>
         </div>
 
-        {/* Shift Setup Card */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3.5 shadow-xs">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* Compact Shift Setup */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-4 space-y-3 shadow-xs">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label className="block space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
-                Plate Number
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Plate
               </span>
               <input
                 type="text"
@@ -591,50 +585,50 @@ export function DriverBroadcaster({
                 value={plateNumber}
                 onChange={(e) => setPlateNumber(e.target.value)}
                 placeholder="AA-03-48291"
-                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2.5 font-mono-tabular text-sm font-bold text-[#111318] focus:border-[#111318] focus:bg-white focus:outline-none disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                 Operator
               </span>
               <select
                 disabled={shiftActive}
                 value={operator}
                 onChange={(e) => setOperator(e.target.value as BusOperator)}
-                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2.5 text-sm font-bold text-[#111318] focus:border-[#111318] focus:bg-white focus:outline-none disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               >
-                <option value="Anbessa">Anbessa City Bus</option>
-                <option value="Sheger">Sheger Mass Transit</option>
-                <option value="Green Addis">Green Addis (Velocity)</option>
+                <option value="Anbessa">Anbessa</option>
+                <option value="Sheger">Sheger</option>
+                <option value="Green Addis">Green Addis</option>
               </select>
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <label className="sm:col-span-2 block space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
-                Bus Number / Corridor
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                Route
               </span>
               <select
                 disabled={shiftActive}
                 value={selectedRouteCode}
                 onChange={(e) => setSelectedRouteCode(e.target.value)}
-                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2.5 text-xs font-bold text-[#111318] focus:border-[#111318] focus:bg-white focus:outline-none disabled:opacity-60"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               >
                 {operatorRoutes.map((r) => (
                   <option key={r.code} value={r.code}>
-                    {r.routeNumber} ({r.code}) · {r.name}
+                    {r.routeNumber} · {r.name}
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="block space-y-1">
-              <span className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
-                <BatteryCharging className="h-3.5 w-3.5 text-emerald-600" />
-                EV SoC %
+              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                <BatteryCharging className="h-3 w-3 text-emerald-500" />
+                Battery %
               </span>
               <input
                 type="number"
@@ -644,55 +638,42 @@ export function DriverBroadcaster({
                 onChange={(e) =>
                   setBatteryPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
                 }
-                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 font-mono-tabular text-sm font-bold text-[#111318]"
+                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A]"
               />
             </label>
           </div>
 
-          {/* Large Driver Tap Crowd Pills */}
-          <div className="space-y-1.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#5C6472]">
-              Cabin Occupancy
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'low', label: 'Low', hint: 'Seats open' },
-                  { id: 'medium', label: 'Medium', hint: 'Standing room' },
-                  { id: 'full', label: 'Full', hint: 'At capacity' },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setCrowdLevel(opt.id)}
-                  className={`rounded-xl border px-3 py-2.5 text-center transition-colors ${
-                    crowdLevel === opt.id
-                      ? 'border-[#111318] bg-[#111318] text-[#F5B800]'
-                      : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#9CA3AF]'
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">{opt.label}</div>
-                  <div
-                    className={`text-[10px] ${
-                      crowdLevel === opt.id ? 'text-[#D1D5DB]' : 'text-[#5C6472]'
-                    }`}
-                  >
-                    {opt.hint}
-                  </div>
-                </button>
-              ))}
-            </div>
+          {/* Expressive Minimal Crowd Pills */}
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'low', label: 'Low' },
+                { id: 'medium', label: 'Medium' },
+                { id: 'full', label: 'Full' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setCrowdLevel(opt.id)}
+                className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
+                  crowdLevel === opt.id
+                    ? 'border-[#2563EB] bg-blue-50/70 text-[#2563EB]'
+                    : 'border-slate-200 bg-[#F8FAFC] text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
 
-          {/* Primary Shift Action Button */}
           <button
             type="button"
             onClick={handleToggleShift}
-            className={`w-full flex items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold transition-colors shadow-sm ${
+            className={`w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition-all shadow-xs ${
               shiftActive
-                ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                : 'bg-[#F5B800] hover:bg-[#E5AC00] text-[#111318]'
+                ? 'bg-rose-600 hover:bg-rose-700'
+                : 'vt-gradient vt-gradient-hover'
             }`}
           >
             {shiftActive ? (
@@ -709,142 +690,138 @@ export function DriverBroadcaster({
           </button>
         </div>
 
-        {/* Live Map-Match & Telemetry Counters */}
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
-              Sent Batched
+        {/* Telemetry Summary Strip */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 text-center">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+              Sent
             </div>
-            <div className="font-mono-tabular text-lg font-extrabold text-[#111318] mt-0.5">
+            <div className="font-mono-tabular text-base font-extrabold text-[#0F172A] mt-0.5">
               {sentTotal}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
-              IDB Queued
+          <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 text-center">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+              Queued
             </div>
             <div
               data-testid="queued-count-value"
-              className={`font-mono-tabular text-lg font-extrabold mt-0.5 ${
-                queuedCount > 0 ? 'text-amber-600' : 'text-emerald-700'
+              className={`font-mono-tabular text-base font-extrabold mt-0.5 ${
+                queuedCount > 0 ? 'text-amber-600' : 'text-emerald-600'
               }`}
             >
               {queuedCount}
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
-              Route Lock
+          <div className="rounded-xl border border-slate-200/80 bg-white p-2.5 text-center">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+              Lock
             </div>
             <div className="mt-0.5">
               {detourState?.mode === 'detour' ? (
-                <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 font-mono-tabular text-[10px] font-extrabold text-amber-900">
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-amber-800">
                   <AlertTriangle className="h-3 w-3" />
-                  DETOUR HMM
+                  DETOUR
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 font-mono-tabular text-[10px] font-extrabold text-emerald-800">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-emerald-700">
                   <ShieldCheck className="h-3 w-3" />
-                  CORRIDOR
+                  LOCKED
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Live Verification Controls (Simulated Drive, Offline Toggle, Detour Test) */}
-        <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3 shadow-xs">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[#111318]" />
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#111318]">
-                Live Verification &amp; Demo Controls
-              </span>
-            </div>
-            {droppedLowAccuracy > 0 && (
-              <span className="font-mono-tabular text-[10px] font-semibold text-[#5C6472]">
-                Filtered {droppedLowAccuracy} noisy (&gt;65m)
-              </span>
-            )}
-          </div>
+        {/* Collapsible Field Test Tools */}
+        <div className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setToolsOpen((v) => !v)}
+            className="w-full flex items-center justify-between text-xs font-bold text-[#0F172A]"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <Activity className="h-3.5 w-3.5 text-[#7C3AED]" />
+              Simulation &amp; Offline Tools
+            </span>
+            <span className="text-[10px] font-mono-tabular text-[#64748B]">
+              {droppedLowAccuracy > 0 ? `${droppedLowAccuracy} dropped · ` : ''}
+              {toolsOpen ? 'Hide' : 'Show'}
+            </span>
+          </button>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!simulatedDrive && !shiftActive) {
-                  shiftTripIdRef.current = `trip_${Date.now()}`;
-                  setShiftActive(true);
-                }
-                setSimulatedDrive((v) => !v);
-                pushLog(
-                  !simulatedDrive
-                    ? 'Simulated 4s Drive Mode enabled.'
-                    : 'Simulated Drive Mode paused.',
-                );
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
-                simulatedDrive
-                  ? 'border-[#111318] bg-[#111318] text-[#F5B800]'
-                  : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#111318]'
-              }`}
-            >
-              {simulatedDrive ? <Navigation className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-              {simulatedDrive ? 'Simulated Drive: ON' : 'Simulated Drive Mode'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleForceDetour}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
-                detourPingsLeft > 0 || detourState?.mode === 'detour'
-                  ? 'border-amber-300 bg-amber-50 text-amber-900'
-                  : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#111318]'
-              }`}
-            >
-              <GitFork className="h-3.5 w-3.5" />
-              {detourPingsLeft > 0 ? `Detouring (${detourPingsLeft})` : 'Force Detour Deviation'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSimulateOffline((v) => {
-                  const next = !v;
-                  pushLog(
-                    next
-                      ? 'Simulated Network Offline ON — buffering pings in IndexedDB.'
-                      : 'Network restored — triggering FIFO batch flush.',
-                  );
-                  return next;
-                });
-              }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition-colors ${
-                simulateOffline
-                  ? 'border-amber-400 bg-amber-500 text-[#111318]'
-                  : 'border-[#E5E7EB] bg-[#F6F7F9] text-[#111318] hover:border-[#111318]'
-              }`}
-            >
-              {simulateOffline ? <WifiOff className="h-3.5 w-3.5" /> : <Radio className="h-3.5 w-3.5" />}
-              {simulateOffline ? 'Network Offline: ON' : 'Simulate Network Offline'}
-            </button>
-          </div>
-
-          {/* Detour & Stream Log */}
-          {statusLog.length > 0 && (
-            <div className="rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] p-2.5 space-y-1 max-h-36 overflow-y-auto thin-scroll">
-              {statusLog.map((line, i) => (
-                <div
-                  key={`${i}-${line.slice(0, 14)}`}
-                  className="flex items-start gap-1.5 font-mono-tabular text-[11px] text-[#111318]"
+          {toolsOpen && (
+            <>
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!simulatedDrive && !shiftActive) {
+                      shiftTripIdRef.current = `trip_${Date.now()}`;
+                      setShiftActive(true);
+                    }
+                    setSimulatedDrive((v) => !v);
+                    pushLog(!simulatedDrive ? 'Simulated drive ON.' : 'Simulated drive OFF.');
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+                    simulatedDrive
+                      ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
+                  }`}
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                  <span>{line}</span>
+                  {simulatedDrive ? <Navigation className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                  Sim Drive
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleForceDetour}
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+                    detourPingsLeft > 0 || detourState?.mode === 'detour'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
+                  }`}
+                >
+                  <GitFork className="h-3 w-3" />
+                  {detourPingsLeft > 0 ? `Detour ${detourPingsLeft}` : 'Detour'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSimulateOffline((v) => {
+                      const next = !v;
+                      pushLog(next ? 'Offline mode ON.' : 'Online — flushing FIFO.');
+                      return next;
+                    });
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-xl border px-2 py-2 text-[11px] font-bold transition-colors ${
+                    simulateOffline
+                      ? 'border-amber-400 bg-amber-500 text-white'
+                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
+                  }`}
+                >
+                  {simulateOffline ? <WifiOff className="h-3 w-3" /> : <Radio className="h-3 w-3" />}
+                  Offline
+                </button>
+              </div>
+
+              {statusLog.length > 0 && (
+                <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-2 space-y-1 max-h-28 overflow-y-auto thin-scroll">
+                  {statusLog.map((line, i) => (
+                    <div
+                      key={`${i}-${line.slice(0, 14)}`}
+                      className="flex items-start gap-1.5 font-mono-tabular text-[10px] text-[#0F172A]"
+                    >
+                      <CheckCircle2 className="h-3 w-3 text-emerald-500 shrink-0 mt-0.5" />
+                      <span>{line}</span>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
       </div>

@@ -105,22 +105,17 @@ export function ReportIssueModal({
   return (
     <div className="fixed inset-0 z-[1250] flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4">
       <div className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-white border border-[#E5E7EB] shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB]">
+        <div className="flex items-center justify-between px-4 py-3.5 border-b border-slate-100">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-50 text-rose-600 border border-rose-200">
-              <AlertTriangle className="h-4.5 w-4.5" />
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-50 text-rose-600 border border-rose-200">
+              <AlertTriangle className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="font-display text-sm font-bold text-[#111318]">Report Bus Issue</h2>
-              <p className="text-[11px] text-[#5C6472]">
-                Send incident details &amp; optional photo to dispatch
-              </p>
-            </div>
+            <h2 className="font-display text-sm font-bold text-[#0F172A]">Report Issue</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F6F7F9] text-[#111318] hover:bg-[#E5E7EB]"
+            className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-100 text-[#64748B] hover:text-[#0F172A]"
             aria-label="Close report dialog"
           >
             <X className="h-4 w-4" />
@@ -251,7 +246,7 @@ export function ReportIssueModal({
             <button
               type="submit"
               disabled={submitting}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#111318] hover:bg-[#2B313B] px-4 py-3 text-xs font-bold text-white disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2 rounded-xl vt-gradient vt-gradient-hover px-4 py-3 text-xs font-bold text-white disabled:opacity-60"
             >
               {submitting ? (
                 <>

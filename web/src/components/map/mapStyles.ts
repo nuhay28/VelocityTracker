@@ -102,7 +102,7 @@ export function ensureGeoJsonSource(
   }
 }
 
-export function createDirectionalPuckElement(label: string, color = '#1779C2'): HTMLDivElement {
+export function createDirectionalPuckElement(label: string, color = '#2563EB'): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'vt-bus-marker';
   el.style.width = '42px';
@@ -116,9 +116,9 @@ export function createDirectionalPuckElement(label: string, color = '#1779C2'): 
       width:36px;
       height:36px;
       border-radius:9999px;
-      background:${color};
-      border:3px solid #FFFFFF;
-      box-shadow:0 4px 14px rgba(17,19,24,0.34);
+      background:linear-gradient(135deg,#06B6D4 0%,${color} 55%,#7C3AED 100%);
+      border:2.5px solid #FFFFFF;
+      box-shadow:0 6px 16px rgba(15,23,42,0.28);
       display:flex;
       flex-direction:column;
       align-items:center;
@@ -126,8 +126,8 @@ export function createDirectionalPuckElement(label: string, color = '#1779C2'): 
       color:#FFFFFF;
       font-family:'JetBrains Mono',monospace;
     ">
-      <svg width="13" height="13" viewBox="0 0 12 12" fill="none" style="margin-bottom:-2px;">
-        <path d="M6 1L10.5 10.5L6 8.1L1.5 10.5L6 1Z" fill="#F5B800"/>
+      <svg width="12" height="12" viewBox="0 0 12 12" fill="none" style="margin-bottom:-2px;">
+        <path d="M6 1L10.5 10.5L6 8.1L1.5 10.5L6 1Z" fill="#22D3EE"/>
       </svg>
       <span style="font-size:9px;font-weight:800;line-height:1;">${label}</span>
     </div>

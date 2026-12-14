@@ -1,12 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   BellRing,
-  Bot,
   ChevronDown,
   ChevronUp,
+  Clock,
   Compass,
+  Flag,
+  Gauge,
   Route as RouteIcon,
+  ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { formatDistance, formatEta, routeCodesMatch } from '../../lib/geo';
@@ -24,10 +27,15 @@ import type {
 } from '../../types/transit';
 import { TelemetryBadge } from '../common/BrandMark';
 import { AddisMap } from '../map/AddisMap';
-import { AssistantDrawer } from './AssistantDrawer';
-import { ReportIssueModal } from './ReportIssueModal';
 import { RoutesExplorerPanel } from './RoutesExplorerPanel';
 import { TripPlannerPanel } from './TripPlannerPanel';
+
+const AssistantDrawer = lazy(() =>
+  import('./AssistantDrawer').then((m) => ({ default: m.AssistantDrawer })),
+);
+const ReportIssueModal = lazy(() =>
+  import('./ReportIssueModal').then((m) => ({ default: m.ReportIssueModal })),
+);
 
 type SheetSnap = 'peek' | 'half' | 'full';
 type RiderTab = 'plan' | 'routes';
@@ -93,7 +101,6 @@ export function RiderShell({
     [positions, selectedBusId],
   );
 
-  // Compute an active next-stop alert from Socket event OR selected/tracked bus geofence
   const activeBanner = useMemo(() => {
     if (stopApproachEvent) {
       return {
@@ -119,17 +126,16 @@ export function RiderShell({
       candidate?.nextStop &&
       (candidate.geofenceStatus === 'APPROACHING' || candidate.geofenceStatus === 'AT_STOP')
     ) {
-      const text =
-        candidate.geofenceStatus === 'AT_STOP'
-          ? `Stopping now at ${candidate.nextStop.name}`
-          : `Next stop: ${candidate.nextStop.name} · Stopping soon`;
       return {
         plateNumber: candidate.plateNumber,
         stopName: candidate.nextStop.name,
         status: candidate.geofenceStatus,
         distanceMeters: candidate.nextStop.distanceMeters,
         etaSeconds: candidate.nextStop.etaSeconds,
-        text,
+        text:
+          candidate.geofenceStatus === 'AT_STOP'
+            ? `At ${candidate.nextStop.name}`
+            : `Next · ${candidate.nextStop.name}`,
       };
     }
     return null;
@@ -183,16 +189,16 @@ export function RiderShell({
 
   const sheetHeightClass =
     sheetSnap === 'peek'
-      ? 'h-[156px]'
+      ? 'h-[136px]'
       : sheetSnap === 'half'
-        ? 'h-[52vh]'
+        ? 'h-[50vh]'
         : 'h-[86vh]';
 
   const railContent = (
     <div className="flex flex-col h-full">
-      {/* Segmented Switcher + Action Icons */}
-      <div className="flex items-center gap-2 px-4 pt-3 pb-2.5 border-b border-[#E5E7EB] shrink-0">
-        <div className="flex-1 grid grid-cols-2 rounded-xl bg-[#F6F7F9] p-1 border border-[#E5E7EB]">
+      {/* Compact Icon-First Navigation + Utility Bar */}
+      <div className="flex items-center gap-2 px-3.5 pt-2.5 pb-2 border-b border-slate-100 shrink-0">
+        <div className="flex-1 grid grid-cols-2 rounded-xl bg-[#F8FAFC] p-0.5 border border-slate-200/70">
           <button
             type="button"
             onClick={() => {
@@ -201,12 +207,12 @@ export function RiderShell({
             }}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
               activeTab === 'plan'
-                ? 'bg-white text-[#111318] shadow-xs'
-                : 'text-[#5C6472] hover:text-[#111318]'
+                ? 'bg-white text-[#0F172A] shadow-xs'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
-            <Compass className="h-3.5 w-3.5" />
-            Where to?
+            <Compass className="h-3.5 w-3.5 text-[#06B6D4]" />
+            Trips
           </button>
           <button
             type="button"
@@ -216,35 +222,38 @@ export function RiderShell({
             }}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-all ${
               activeTab === 'routes'
-                ? 'bg-white text-[#111318] shadow-xs'
-                : 'text-[#5C6472] hover:text-[#111318]'
+                ? 'bg-white text-[#0F172A] shadow-xs'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
-            <RouteIcon className="h-3.5 w-3.5" />
-            Routes ({routes.length})
+            <RouteIcon className="h-3.5 w-3.5 text-[#2563EB]" />
+            Lines
           </button>
         </div>
 
         <button
           type="button"
           onClick={() => setAssistantOpen(true)}
-          title="Ask Transit Assistant"
-          className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#111318] text-[#F5B800] hover:bg-[#2B313B] shrink-0 transition-colors"
+          title="Transit AI Assistant"
+          aria-label="Open Transit Assistant"
+          className="flex h-8 w-8 items-center justify-center rounded-xl vt-gradient text-white shadow-xs hover:opacity-95 shrink-0 transition-opacity"
         >
-          <Bot className="h-4 w-4" />
+          <Sparkles className="h-4 w-4" />
         </button>
+
         <button
           type="button"
           onClick={() => setReportOpen(true)}
-          title="Report Bus Issue"
-          className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#111318] hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 shrink-0 transition-colors"
+          title="Report issue"
+          aria-label="Report issue"
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-[#64748B] hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 shrink-0 transition-colors"
         >
-          <AlertTriangle className="h-4 w-4" />
+          <Flag className="h-3.5 w-3.5" />
         </button>
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto thin-scroll p-4">
+      <div className="flex-1 overflow-y-auto thin-scroll p-3.5">
         {activeTab === 'plan' ? (
           <TripPlannerPanel
             routes={routes}
@@ -288,7 +297,6 @@ export function RiderShell({
 
   return (
     <div className="relative h-full w-full overflow-hidden">
-      {/* Full-bleed Addis Ababa Cartographic Map */}
       <AddisMap
         routes={routes}
         terminals={terminals}
@@ -308,20 +316,20 @@ export function RiderShell({
 
       {/* Live Next-Stop Approach Banner */}
       {activeBanner && (
-        <div className="pointer-events-auto absolute top-3 left-3 right-3 md:left-[432px] md:right-16 z-[500] flex justify-center">
-          <div className="flex items-center gap-3 rounded-2xl border border-[#111318] bg-[#111318] text-white px-4 py-2.5 shadow-xl max-w-xl w-full">
+        <div className="pointer-events-auto absolute top-3 left-3 right-3 md:left-[404px] md:right-16 z-[500] flex justify-center">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-[#0F172A]/95 backdrop-blur-md text-white px-3.5 py-2 shadow-xl max-w-md w-full">
             <span
-              className={`flex h-8 w-8 items-center justify-center rounded-xl shrink-0 ${
+              className={`flex h-7 w-7 items-center justify-center rounded-xl shrink-0 ${
                 activeBanner.status === 'AT_STOP'
-                  ? 'bg-[#0F9D58] text-white'
-                  : 'bg-[#F5B800] text-[#111318]'
+                  ? 'bg-emerald-500 text-white'
+                  : 'vt-gradient text-white'
               }`}
             >
-              <BellRing className="h-4 w-4" />
+              <BellRing className="h-3.5 w-3.5" />
             </span>
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 text-[11px] font-bold text-[#F5B800]">
-                <span className="font-mono-tabular">Bus {activeBanner.plateNumber}</span>
+              <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#38BDF8] font-mono-tabular">
+                <span>{activeBanner.plateNumber}</span>
                 <span>·</span>
                 <span>{formatDistance(activeBanner.distanceMeters)}</span>
                 <span>·</span>
@@ -333,111 +341,101 @@ export function RiderShell({
               type="button"
               onClick={onDismissStopBanner}
               className="p-1 text-white/60 hover:text-white"
-              aria-label="Dismiss announcement"
+              aria-label="Dismiss alert"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
       )}
 
-      {/* Selected Bus Floating Telemetry Pill (Top-Right / Bottom-Center above sheet) */}
+      {/* Selected Bus Minimal Telemetry Pill */}
       {selectedBus && (
-        <div className="pointer-events-auto absolute right-3 left-3 md:left-auto md:w-[330px] bottom-[170px] md:bottom-6 md:right-16 z-[490]">
-          <div className="rounded-2xl border border-[#E5E7EB] bg-white/98 backdrop-blur-xs p-3.5 shadow-xl space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono-tabular text-sm font-extrabold text-[#111318]">
-                    {selectedBus.plateNumber}
-                  </span>
-                  <TelemetryBadge source={selectedBus.source} compact />
-                </div>
-                <div className="text-[11px] font-medium text-[#5C6472] mt-0.5">
-                  Line {selectedBus.routeCode} · {selectedBus.direction}
-                </div>
+        <div className="pointer-events-auto absolute right-3 left-3 md:left-auto md:w-[300px] bottom-[152px] md:bottom-6 md:right-16 z-[490]">
+          <div className="rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-3 shadow-xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono-tabular text-sm font-extrabold text-[#0F172A]">
+                  {selectedBus.plateNumber}
+                </span>
+                <TelemetryBadge source={selectedBus.source} compact />
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedBusId(null)}
-                className="flex h-7 w-7 items-center justify-center rounded-full bg-[#F6F7F9] text-[#111318] hover:bg-[#E5E7EB]"
+                className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[#64748B] hover:text-[#0F172A]"
                 aria-label="Close bus card"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-xl bg-[#F6F7F9] p-2 text-center">
-              <div>
-                <div className="font-mono-tabular text-xs font-bold text-[#111318]">
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F8FAFC] p-2 text-center">
+              <div className="flex flex-col items-center">
+                <Gauge className="h-3 w-3 text-[#06B6D4] mb-0.5" />
+                <div className="font-mono-tabular text-xs font-bold text-[#0F172A]">
                   {Math.round((selectedBus.smoothedSpeedMps || selectedBus.speedMps) * 3.6)} km/h
                 </div>
-                <div className="text-[10px] text-[#5C6472]">Speed</div>
               </div>
-              <div>
-                <div className="font-mono-tabular text-xs font-bold text-[#111318]">
+              <div className="flex flex-col items-center min-w-0">
+                <Clock className="h-3 w-3 text-[#2563EB] mb-0.5" />
+                <div className="font-mono-tabular text-xs font-bold text-[#0F172A]">
                   {selectedBus.nextStop ? formatEta(selectedBus.nextStop.etaSeconds) : 'Live'}
                 </div>
-                <div className="text-[10px] text-[#5C6472] truncate px-1">
-                  {selectedBus.nextStop?.name ?? 'On Corridor'}
-                </div>
               </div>
-              <div>
-                <div className="font-mono-tabular text-xs font-bold text-[#0F9D58]">
+              <div className="flex flex-col items-center">
+                <ShieldCheck className="h-3 w-3 text-emerald-500 mb-0.5" />
+                <div className="font-mono-tabular text-xs font-bold text-emerald-600">
                   {selectedBus.deviationStatus === 'ON_ROUTE'
-                    ? 'On Route'
-                    : `${Math.round(selectedBus.offRouteMeters)}m off`}
+                    ? 'Locked'
+                    : `${Math.round(selectedBus.offRouteMeters)}m`}
                 </div>
-                <div className="text-[10px] text-[#5C6472]">Alignment</div>
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => handleQuickSelectRouteCode(selectedBus.routeCode)}
-                className="flex-1 rounded-xl bg-[#111318] px-3 py-2 text-xs font-bold text-white hover:bg-[#2B313B]"
+                className="flex-1 rounded-xl vt-gradient vt-gradient-hover px-3 py-2 text-xs font-bold text-white"
               >
-                Open Route {selectedBus.routeCode}
+                Line {selectedBus.routeCode}
               </button>
               <button
                 type="button"
                 onClick={() => setReportOpen(true)}
-                className="rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#111318] hover:bg-rose-50 hover:text-rose-700"
+                title="Report bus issue"
+                className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-[#64748B] hover:text-rose-600 hover:bg-rose-50"
               >
-                Report
+                <Flag className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Desktop Left Floating Command Rail (400px) */}
-      <aside className="hidden md:flex flex-col absolute left-4 top-4 bottom-4 w-[400px] z-[510] rounded-2xl border border-[#E5E7EB] bg-white shadow-xl overflow-hidden">
+      {/* Desktop Left Floating Command Rail */}
+      <aside className="hidden md:flex flex-col absolute left-4 top-4 bottom-4 w-[376px] z-[510] rounded-2xl border border-slate-200/80 bg-white/95 backdrop-blur-md shadow-[0_12px_40px_rgba(15,23,42,0.1)] overflow-hidden">
         {railContent}
       </aside>
 
-      {/* Mobile Draggable Snap Bottom Sheet */}
+      {/* Mobile Draggable Bottom Sheet */}
       <section
-        className={`md:hidden absolute left-0 right-0 bottom-0 z-[510] flex flex-col rounded-t-3xl border-t border-[#E5E7EB] bg-white shadow-[0_-10px_32px_rgba(17,19,24,0.16)] transition-[height] duration-300 ease-out ${sheetHeightClass}`}
+        className={`md:hidden absolute left-0 right-0 bottom-0 z-[510] flex flex-col rounded-t-3xl border-t border-slate-200/90 bg-white/98 backdrop-blur-md shadow-[0_-10px_32px_rgba(15,23,42,0.12)] transition-[height] duration-300 ease-out ${sheetHeightClass}`}
       >
         <div
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onClick={cycleMobileSnap}
-          className="flex items-center justify-between px-4 pt-2.5 pb-1 cursor-pointer select-none shrink-0"
+          className="flex items-center justify-between px-4 pt-2 pb-1 cursor-pointer select-none shrink-0"
         >
-          <span className="w-8" />
-          <div className="h-1.5 w-11 rounded-full bg-[#D1D5DB]" />
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide text-[#5C6472]">
+          <span className="w-6" />
+          <div className="h-1 w-10 rounded-full bg-slate-300" />
+          <span className="text-[#94A3B8]">
             {sheetSnap === 'full' ? (
-              <>
-                Min <ChevronDown className="h-3.5 w-3.5" />
-              </>
+              <ChevronDown className="h-4 w-4" />
             ) : (
-              <>
-                {sheetSnap === 'peek' ? 'Expand' : 'More'} <ChevronUp className="h-3.5 w-3.5" />
-              </>
+              <ChevronUp className="h-4 w-4" />
             )}
           </span>
         </div>
@@ -446,26 +444,30 @@ export function RiderShell({
       </section>
 
       {assistantOpen && (
-        <AssistantDrawer
-          routes={routes}
-          selectedRoute={selectedRoute}
-          selectedDirection={selectedDirection}
-          selectedStop={selectedStop}
-          userLocation={userLocation}
-          isAuthenticated={isAuthenticated}
-          onRequireAuth={onRequireAuth}
-          onClose={() => setAssistantOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <AssistantDrawer
+            routes={routes}
+            selectedRoute={selectedRoute}
+            selectedDirection={selectedDirection}
+            selectedStop={selectedStop}
+            userLocation={userLocation}
+            isAuthenticated={isAuthenticated}
+            onRequireAuth={onRequireAuth}
+            onClose={() => setAssistantOpen(false)}
+          />
+        </Suspense>
       )}
 
       {reportOpen && (
-        <ReportIssueModal
-          buses={buses}
-          initialBusId={selectedBus?.busId}
-          isAuthenticated={isAuthenticated}
-          onRequireAuth={onRequireAuth}
-          onClose={() => setReportOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ReportIssueModal
+            buses={buses}
+            initialBusId={selectedBus?.busId}
+            isAuthenticated={isAuthenticated}
+            onRequireAuth={onRequireAuth}
+            onClose={() => setReportOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );
