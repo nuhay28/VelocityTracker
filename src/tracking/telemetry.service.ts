@@ -52,6 +52,7 @@ interface CrewSlotState {
   signalQuality: SignalQuality | null;
   bleConnected: boolean;
   bleRssi: number | null;
+  bleTrust: 'cryptographic' | 'passive_rssi' | null;
   bleExpiresAt: number;
   healthyStreak: number;
   firstHealthyAt: number;
@@ -133,6 +134,7 @@ function createEmptyCrewSlot(userId: string | null): CrewSlotState {
     signalQuality: null,
     bleConnected: false,
     bleRssi: null,
+    bleTrust: null,
     bleExpiresAt: 0,
     healthyStreak: 0,
     firstHealthyAt: 0,
@@ -346,7 +348,10 @@ export class TelemetryService {
 
     let bleTrust: 'cryptographic' | 'passive_rssi' = 'passive_rssi';
     if (dto.signature) {
-      const secret = this.config.get<string>('DEVICE_INGEST_SECRET')?.trim() || bus.id;
+      const secret = this.config.get<string>('DEVICE_INGEST_SECRET')?.trim();
+      if (!secret) {
+        throw new ForbiddenException('BLE cryptographic verification secret is not configured');
+      }
       const expected = createHmac('sha256', secret).update(challenge.nonce).digest('hex');
       if (!safeHexEquals(dto.signature, expected)) {
         throw new ForbiddenException('Invalid BLE cryptographic signature');
@@ -359,6 +364,7 @@ export class TelemetryService {
     const slot = slotRole === 'driver' ? session.driverSlot : session.ticketerSlot;
     slot.bleConnected = true;
     slot.bleRssi = dto.rssi;
+    slot.bleTrust = bleTrust;
     slot.bleExpiresAt = now + 15_000;
 
     if (
@@ -492,6 +498,7 @@ export class TelemetryService {
     if (dto.bleConnected === false) {
       slot.bleConnected = false;
       slot.bleRssi = null;
+      slot.bleTrust = null;
       if (session.activeSource === 'BLE_VEHICLE_LINK' && session.bleBridgedBy === slotRole) {
         session.bleBridgedBy = null;
         const degraded = slotRole === 'driver' ? 'DRIVER_PHONE' : 'TICKETER_FAILOVER';
@@ -502,6 +509,7 @@ export class TelemetryService {
       if (dto.bleRssi !== undefined) slot.bleRssi = dto.bleRssi;
     } else if (slot.bleConnected && now > slot.bleExpiresAt) {
       slot.bleConnected = false;
+      slot.bleTrust = null;
       if (session.activeSource === 'BLE_VEHICLE_LINK' && session.bleBridgedBy === slotRole) {
         session.bleBridgedBy = null;
         const degraded = slotRole === 'driver' ? 'DRIVER_PHONE' : 'TICKETER_FAILOVER';
@@ -765,8 +773,15 @@ export class TelemetryService {
     if (dto.batteryPct !== undefined) slot.batteryPct = dto.batteryPct;
     if (dto.signalQuality !== undefined) slot.signalQuality = dto.signalQuality;
     if (dto.bleConnected !== undefined) {
-      slot.bleConnected = dto.bleConnected;
-      if (dto.bleConnected) slot.bleExpiresAt = now + this.bleLeaseTtlMs;
+      if (dto.bleConnected) {
+        slot.bleConnected = true;
+        if (!slot.bleTrust) slot.bleTrust = 'passive_rssi';
+        slot.bleExpiresAt = now + this.bleLeaseTtlMs;
+      } else {
+        slot.bleConnected = false;
+        slot.bleRssi = null;
+        slot.bleTrust = null;
+      }
     }
 
     return {
@@ -824,7 +839,12 @@ export class TelemetryService {
     // Anti-Spoofing Guard when bus has a verified live non-simulated fix < 120s old
     if (session.motion.lastRealPoint && now - session.motion.lastRealAt < 120_000) {
       const elapsedSec = Math.max(0, (now - session.motion.lastRealAt) / 1000);
-      const bleTrusted = Boolean(dto.bleConnected && callerSlot.bleConnected);
+      const bleTrusted = Boolean(
+        dto.bleConnected &&
+          callerSlot.bleConnected &&
+          callerSlot.bleTrust === 'cryptographic' &&
+          now <= callerSlot.bleExpiresAt,
+      );
       const hasCoords = dto.lat !== undefined && dto.lng !== undefined;
       const allowedRadius = 150 + 30 * elapsedSec;
       const distanceM = hasCoords
@@ -887,6 +907,7 @@ export class TelemetryService {
         const slot = session.bleBridgedBy === 'driver' ? session.driverSlot : session.ticketerSlot;
         if (slot.bleConnected && now > slot.bleExpiresAt && now - slot.lastPingAt > this.bleLeaseTtlMs) {
           slot.bleConnected = false;
+          slot.bleTrust = null;
           const degraded = session.bleBridgedBy === 'driver' ? 'DRIVER_PHONE' : 'TICKETER_FAILOVER';
           session.bleBridgedBy = null;
           this.transitionSource(session, degraded, 'BLE_LINK_LOST', now);

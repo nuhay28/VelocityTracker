@@ -55,6 +55,7 @@ interface AddisMapProps {
   selectedStop: Stop | null;
   selectedBusId: string | null;
   selectedItinerary: TripItinerary | null;
+  detourGeometry?: LngLat[] | null;
   userLocation: { lat: number; lng: number } | null;
   hasLeftRailOffset?: boolean;
   onSelectBus?: (bus: BusPosition) => void;
@@ -82,6 +83,7 @@ const SRC_ROUTE_REMAINING = 'addis-route-remaining-src';
 const SRC_ROUTE_COMPLETED = 'addis-route-completed-src';
 const SRC_TRIP_WALK = 'addis-trip-walk-src';
 const SRC_TRIP_BUS = 'addis-trip-bus-src';
+const SRC_DETOUR = 'addis-detour-src';
 const SRC_RAW_GPS = 'addis-raw-gps-src';
 
 const DEFAULT_ADDIS_CURVE: LngLat[] = [
@@ -224,6 +226,7 @@ export function AddisMap({
   selectedStop,
   selectedBusId,
   selectedItinerary,
+  detourGeometry = null,
   userLocation,
   hasLeftRailOffset = false,
   onSelectBus,
@@ -270,6 +273,7 @@ export function AddisMap({
     completed: GeoJSON.FeatureCollection;
     tripWalk: GeoJSON.FeatureCollection;
     tripBus: GeoJSON.FeatureCollection;
+    detour: GeoJSON.FeatureCollection;
     routeColor: string;
   }>({
     casing: emptyFeatureCollection(),
@@ -277,6 +281,7 @@ export function AddisMap({
     completed: emptyFeatureCollection(),
     tripWalk: emptyFeatureCollection(),
     tripBus: emptyFeatureCollection(),
+    detour: emptyFeatureCollection(),
     routeColor: '#1779C2',
   });
 
@@ -344,6 +349,7 @@ export function AddisMap({
     ensureGeoJsonSource(map, SRC_ROUTE_COMPLETED, snap.completed);
     ensureGeoJsonSource(map, SRC_TRIP_WALK, snap.tripWalk);
     ensureGeoJsonSource(map, SRC_TRIP_BUS, snap.tripBus);
+    ensureGeoJsonSource(map, SRC_DETOUR, snap.detour);
     ensureGeoJsonSource(map, SRC_RAW_GPS, emptyFeatureCollection());
 
     if (!map.getLayer('addis-route-casing')) {
@@ -413,6 +419,20 @@ export function AddisMap({
           'line-color': ['coalesce', ['get', 'color'], '#1779C2'],
           'line-width': 5,
           'line-opacity': 0.96,
+        },
+      });
+    }
+    if (!map.getLayer('addis-detour-line')) {
+      map.addLayer({
+        id: 'addis-detour-line',
+        type: 'line',
+        source: SRC_DETOUR,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#F59E0B',
+          'line-width': 4.5,
+          'line-dasharray': [2.5, 2],
+          'line-opacity': 0.92,
         },
       });
     }
@@ -806,6 +826,19 @@ export function AddisMap({
       );
     }
   }, [selectedItinerary, routes, userLocation, hasLeftRailOffset, ensureAllOverlayLayers]);
+
+  // Render optional HMM detour polyline overlay
+  useEffect(() => {
+    const fc =
+      detourGeometry && detourGeometry.length >= 2
+        ? lineFeatureCollection(detourGeometry)
+        : emptyFeatureCollection();
+    overlaySnapshotRef.current.detour = fc;
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    ensureAllOverlayLayers(map);
+    setGeoJsonSourceData(map, SRC_DETOUR, fc);
+  }, [detourGeometry, ensureAllOverlayLayers]);
 
   // Render User Origin Marker
   useEffect(() => {

@@ -257,4 +257,51 @@ describe('MlEtaService (Geofence Recorder & Bagged CART ETA Engine)', () => {
     });
     expect(offline).toBeNull();
   });
+
+  it('never allows sidecar distance_fallback (kinematic) to overwrite trained TS ml predictions', async () => {
+    const route = routes.findByCode('AB056')!;
+    const stops = route.directions.outbound.stops;
+    const matchedByLinkIndex = new Map(
+      stops.slice(0, -1).map((toStop, idx) => [
+        idx,
+        {
+          segmentId: `SEG_FALLBACK_${idx}`,
+          segmentTravelSec: 999,
+          predictedDwellSec: 45,
+          timeSlot15Min: 33,
+          predictionSource: 'distance_fallback',
+          etaModel: 'kinematic' as const,
+        },
+      ]),
+    );
+
+    const mockBridge = {
+      predictRouteEta: vi.fn().mockResolvedValue({
+        totalEtaSec: 9999,
+        etaModel: 'kinematic',
+        predictionSource: 'distance_fallback',
+        matchedByLinkIndex,
+        stops: [],
+      }),
+    };
+
+    const mlWithFallbackSidecar = new MlEtaService(routes, graph, mockBridge as never);
+    mlWithFallbackSidecar.onModuleInit();
+
+    const tsBaseline = mlWithFallbackSidecar.predictRouteEta({
+      routeCode: 'AB056',
+      direction: 'outbound',
+      departureSlot: 33,
+      crowdLevel: 'high',
+    });
+    const liveRes = await mlWithFallbackSidecar.predictRouteEtaLive({
+      routeCode: 'AB056',
+      direction: 'outbound',
+      departureSlot: 33,
+      crowdLevel: 'high',
+    });
+
+    expect(liveRes.totalEtaMinutes).toBe(tsBaseline.totalEtaMinutes);
+    expect(liveRes.stops.slice(1).every((s) => s.modelUsed !== 'kinematic')).toBe(true);
+  });
 });

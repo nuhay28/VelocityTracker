@@ -1,4 +1,4 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../common/decorators/public.decorator.js';
 import { UploadsService } from './uploads.service.js';
@@ -8,9 +8,16 @@ import { UploadsService } from './uploads.service.js';
 export class UploadsController {
   constructor(private readonly uploads: UploadsService) {}
 
-  @Public() // profile photos are not secret, and this lets the app show them in an <img>
+  @Public() // Avatars are public; report evidence (`rpt-*`) strictly requires valid HMAC signature
   @Get(':filename')
-  serve(@Param('filename') filename: string) {
+  serve(
+    @Param('filename') filename: string,
+    @Query('exp') exp?: string,
+    @Query('sig') sig?: string,
+  ) {
+    if (filename.startsWith('rpt-')) {
+      this.uploads.verifySignedAccess(filename, exp, sig);
+    }
     return this.uploads.stream(filename);
   }
 }

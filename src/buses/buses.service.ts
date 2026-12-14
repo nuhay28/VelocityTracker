@@ -10,6 +10,7 @@ import {
 import { randomUUID } from 'crypto';
 import { AuthService } from '../auth/auth.service.js';
 import { Role } from '../common/enums/role.enum.js';
+import { StateStoreService } from '../common/persistence/state-store.service.js';
 import { RoutesService } from '../routes/routes.service.js';
 import { UsersService } from '../users/users.service.js';
 import { Bus, BusDirection, BusStatus } from './bus.interface.js';
@@ -41,13 +42,17 @@ const FEATURED_CORRIDORS = [
 export class BusesService implements OnModuleInit {
   private readonly logger = new Logger(BusesService.name);
   private readonly buses = new Map<string, Bus>();
+  private hydrating = true;
 
   constructor(
     private readonly routes: RoutesService,
     private readonly users: UsersService,
     @Optional() private readonly auth?: AuthService,
+    @Optional() private readonly store?: StateStoreService,
   ) {
     this.seedFleet();
+    this.restorePersistedBuses();
+    this.hydrating = false;
   }
 
   async onModuleInit() {
@@ -80,6 +85,7 @@ export class BusesService implements OnModuleInit {
       status: 'inactive',
     };
     this.buses.set(bus.id, bus);
+    this.persistBuses();
     return bus;
   }
 
@@ -121,6 +127,7 @@ export class BusesService implements OnModuleInit {
   setDirection(id: string, direction: BusDirection): Bus {
     const bus = this.findOne(id);
     bus.direction = direction;
+    this.persistBuses();
     return bus;
   }
 
@@ -128,6 +135,7 @@ export class BusesService implements OnModuleInit {
     const bus = this.findOne(busId);
     if (driverId === null) {
       bus.driverId = null;
+      this.persistBuses();
       return bus;
     }
     const driver = this.users.findById(driverId);
@@ -135,6 +143,7 @@ export class BusesService implements OnModuleInit {
       throw new BadRequestException('driverId must belong to a user with the driver role');
     }
     bus.driverId = driver.id;
+    this.persistBuses();
     return bus;
   }
 
@@ -142,6 +151,7 @@ export class BusesService implements OnModuleInit {
     const bus = this.findOne(busId);
     if (ticketerId === null) {
       bus.ticketerId = null;
+      this.persistBuses();
       return bus;
     }
     const ticketer = this.users.findById(ticketerId);
@@ -149,6 +159,7 @@ export class BusesService implements OnModuleInit {
       throw new BadRequestException('ticketerId must belong to a user with the ticketer role');
     }
     bus.ticketerId = ticketer.id;
+    this.persistBuses();
     return bus;
   }
 
@@ -160,6 +171,7 @@ export class BusesService implements OnModuleInit {
     this.assertUniqueDevices(bus.id, nextHardware ?? null, nextBle ?? null);
     bus.hardwareDeviceId = nextHardware ?? null;
     bus.bleBeaconId = nextBle ?? null;
+    this.persistBuses();
     return bus;
   }
 
@@ -211,23 +223,71 @@ export class BusesService implements OnModuleInit {
     this.logger.log(`Seeded ${this.buses.size} Addis Ababa fleet buses`);
   }
 
+  private restorePersistedBuses(): void {
+    if (!this.store?.isEnabled()) return;
+    const saved = this.store.getBuses();
+    if (saved.length === 0) return;
+
+    for (const persisted of saved) {
+      const existing = this.findByPlate(persisted.plateNumber);
+      if (existing) {
+        if (existing.id !== persisted.id) {
+          this.buses.delete(existing.id);
+        }
+        this.buses.set(persisted.id, {
+          ...existing,
+          ...persisted,
+          status: 'inactive',
+        });
+      } else {
+        try {
+          this.routes.findOne(persisted.routeId);
+          this.buses.set(persisted.id, { ...persisted, status: 'inactive' });
+        } catch {
+          // Ignore orphaned custom bus if custom route wasn't restored
+        }
+      }
+    }
+  }
+
+  private persistBuses(): void {
+    if (this.hydrating) return;
+    this.store?.saveBuses([...this.buses.values()]);
+  }
+
   private assignDemoCrew(): void {
     const driver56 = this.users.findByEmail('driver56@velocitytrack.et');
     const ticketer56 = this.users.findByEmail('ticketer56@velocitytrack.et');
     const driver1 = this.users.findByEmail('driver1@velocitytrack.et');
     const ticketer1 = this.users.findByEmail('ticketer1@velocitytrack.et');
 
+    let changed = false;
     for (const plate of ['AA-56001', 'AA-56002']) {
       const bus = this.findByPlate(plate);
       if (!bus) continue;
-      if (driver56) bus.driverId = driver56.id;
-      if (ticketer56) bus.ticketerId = ticketer56.id;
+      if (!bus.driverId && driver56) {
+        bus.driverId = driver56.id;
+        changed = true;
+      }
+      if (!bus.ticketerId && ticketer56) {
+        bus.ticketerId = ticketer56.id;
+        changed = true;
+      }
     }
 
     const bus1 = this.findByPlate('AA-01001');
     if (bus1) {
-      if (driver1) bus1.driverId = driver1.id;
-      if (ticketer1) bus1.ticketerId = ticketer1.id;
+      if (!bus1.driverId && driver1) {
+        bus1.driverId = driver1.id;
+        changed = true;
+      }
+      if (!bus1.ticketerId && ticketer1) {
+        bus1.ticketerId = ticketer1.id;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.store?.saveBuses([...this.buses.values()]);
     }
   }
 }

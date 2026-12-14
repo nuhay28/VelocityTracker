@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
+import { StateStoreService } from '../common/persistence/state-store.service.js';
 import { haversineMeters } from '../common/utils/geo.util.js';
 import { CreateRouteDto } from './dto/create-route.dto.js';
 import { ListRoutesQueryDto } from './dto/list-routes-query.dto.js';
@@ -87,9 +88,11 @@ export class RoutesService {
   private readonly stopById = new Map<string, CatalogStop>();
   private readonly terminalById = new Map<string, Terminal>();
   private readonly routeCreatedListeners: Array<(route: BusRoute) => void> = [];
+  private readonly customRouteIds = new Set<string>();
 
-  constructor() {
+  constructor(@Optional() private readonly store?: StateStoreService) {
     this.loadDataset();
+    this.restoreCustomRoutes();
   }
 
   onRouteCreated(listener: (route: BusRoute) => void): void {
@@ -169,6 +172,7 @@ export class RoutesService {
     };
 
     this.registerRoute(route);
+    this.customRouteIds.add(route.id);
     for (const stop of outboundStops) {
       if (!this.stopById.has(stop.id)) {
         this.stopById.set(stop.id, {
@@ -183,6 +187,7 @@ export class RoutesService {
         });
       }
     }
+    this.persistCustomRoutes();
     for (const listener of this.routeCreatedListeners) {
       listener(route);
     }
@@ -295,10 +300,45 @@ export class RoutesService {
     };
 
     this.registerRoute(route);
+    this.customRouteIds.add(route.id);
+    this.persistCustomRoutes();
     for (const listener of this.routeCreatedListeners) {
       listener(route);
     }
     return route;
+  }
+
+  private restoreCustomRoutes(): void {
+    if (!this.store?.isEnabled()) return;
+    for (const route of this.store.getCustomRoutes()) {
+      if (this.findByCode(route.code)) continue;
+      this.registerRoute(route);
+      this.customRouteIds.add(route.id);
+      for (const stop of route.stops) {
+        if (!this.stopById.has(stop.id)) {
+          this.stopById.set(stop.id, {
+            id: stop.id,
+            name: stop.name,
+            lat: stop.lat,
+            lng: stop.lng,
+            isTerminal: false,
+            corridor: route.name,
+            routesServing: [route.code],
+            operators: [route.operator],
+          });
+        }
+      }
+    }
+  }
+
+  private persistCustomRoutes(): void {
+    if (!this.store?.isEnabled()) return;
+    const customRoutes: BusRoute[] = [];
+    for (const id of this.customRouteIds) {
+      const found = this.byId.get(id);
+      if (found) customRoutes.push(found);
+    }
+    this.store.saveCustomRoutes(customRoutes);
   }
 
   findAll(query: ListRoutesQueryDto = {}): BusRoute[] {

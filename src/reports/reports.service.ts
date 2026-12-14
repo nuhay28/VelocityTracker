@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { BusesService } from '../buses/buses.service.js';
+import { StateStoreService } from '../common/persistence/state-store.service.js';
 import type { UploadedImageFile } from '../uploads/uploaded-file.interface.js';
 import { UploadsService } from '../uploads/uploads.service.js';
 import { CreateReportDto } from './dto/create-report.dto.js';
@@ -13,7 +14,14 @@ export class ReportsService {
   constructor(
     private readonly buses: BusesService,
     private readonly uploads: UploadsService,
-  ) {}
+    @Optional() private readonly store?: StateStoreService,
+  ) {
+    if (this.store?.isEnabled()) {
+      for (const report of this.store.getReports()) {
+        this.reports.set(report.id, report);
+      }
+    }
+  }
 
   async create(
     reporterId: string,
@@ -24,7 +32,7 @@ export class ReportsService {
 
     // the photo is optional, but if one is sent it goes through the same checks as avatars
     const photoFilename = file
-      ? await this.uploads.saveImage(file, { width: 800, height: 600 })
+      ? await this.uploads.saveImage(file, { width: 800, height: 600 }, { prefix: 'rpt-' })
       : null;
 
     const report: Report = {
@@ -38,6 +46,7 @@ export class ReportsService {
       createdAt: new Date(),
     };
     this.reports.set(report.id, report);
+    this.store?.saveReports([...this.reports.values()]);
     return this.toPublic(report);
   }
 
@@ -53,6 +62,7 @@ export class ReportsService {
     const report = this.reports.get(id);
     if (!report) throw new NotFoundException('Report not found');
     report.status = status;
+    this.store?.saveReports([...this.reports.values()]);
     return this.toPublic(report);
   }
 
@@ -63,8 +73,11 @@ export class ReportsService {
       .map((r) => this.toPublic(r));
   }
 
-  private toPublic(report: Report): PublicReport {
+  protected toPublic(report: Report): PublicReport {
     const { photoFilename, ...rest } = report;
-    return { ...rest, photoUrl: photoFilename ? `/uploads/${photoFilename}` : null };
+    return {
+      ...rest,
+      photoUrl: photoFilename ? this.uploads.signFilename(photoFilename) : null,
+    };
   }
 }

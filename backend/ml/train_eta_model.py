@@ -149,10 +149,14 @@ def main() -> None:
 
     metrics_path = MODELS_DIR / "metrics_latest.json"
     prev_mae = None
+    prev_segments = 0
     if metrics_path.exists():
-        prev_mae = json.loads(metrics_path.read_text(encoding="utf-8")).get("travel_mae_sec")
+        prev_data = json.loads(metrics_path.read_text(encoding="utf-8"))
+        prev_mae = prev_data.get("travel_mae_sec")
+        prev_segments = int(prev_data.get("unique_segments") or 0)
 
-    promoted = prev_mae is None or travel_mae <= prev_mae * 1.02
+    curr_segments = int(df["segment_id"].nunique())
+    promoted = prev_mae is None or curr_segments > prev_segments or travel_mae <= prev_mae * 1.02
 
     # Save online EWMA profiles unconditionally (live fast-adapt memory)
     (MODELS_DIR / "segment_time_profiles.json").write_text(

@@ -1,0 +1,21 @@
+{
+  "name": "Velocity Tracker — Addis Ababa Live Transit",
+  "short_name": "VelocityTrack",
+  "description": "Real-time Addis Ababa bus tracking, ML ETAs & offline-resilient driver telemetry",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/brand-mark.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

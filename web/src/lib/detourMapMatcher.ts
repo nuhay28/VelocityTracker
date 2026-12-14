@@ -74,6 +74,9 @@ export class OffRouteDetourMatcher {
   private readonly rejoinCount: number;
   private readonly windowSize: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly requestTimeoutMs: number;
+  private consecutiveFailures = 0;
+  private circuitOpenUntilMs = 0;
 
   constructor(scheduledPolyline: RoutePolylineIndex, config: DetourMatcherConfig = {}) {
     this.scheduledPolyline = scheduledPolyline;
@@ -90,6 +93,7 @@ export class OffRouteDetourMatcher {
     this.rejoinCount = config.consecutiveOnRouteToRejoin ?? 2;
     this.windowSize = config.windowSize ?? 8;
     this.fetchImpl = config.fetchImpl ?? fetch;
+    this.requestTimeoutMs = 2500;
   }
 
   public getMode(): TrackingMode {
@@ -100,6 +104,8 @@ export class OffRouteDetourMatcher {
     this.mode = 'corridor';
     this.consecutiveOffRoute = 0;
     this.consecutiveOnRoute = 0;
+    this.consecutiveFailures = 0;
+    this.circuitOpenUntilMs = 0;
     this.rawWindow.length = 0;
   }
 
@@ -186,13 +192,24 @@ export class OffRouteDetourMatcher {
     };
 
     if (this.rawWindow.length < 2) return fallback;
+    const nowMs = Date.now();
+    if (nowMs < this.circuitOpenUntilMs) return fallback;
 
     try {
-      if (this.provider === 'valhalla') {
-        return await this.matchWithValhalla(fallback);
+      const matched =
+        this.provider === 'valhalla'
+          ? await this.matchWithValhalla(fallback)
+          : await this.matchWithOsrm(fallback);
+      if (matched.confidence > 0) {
+        this.consecutiveFailures = 0;
+        this.circuitOpenUntilMs = 0;
       }
-      return await this.matchWithOsrm(fallback);
+      return matched;
     } catch {
+      this.consecutiveFailures += 1;
+      if (this.consecutiveFailures >= 3) {
+        this.circuitOpenUntilMs = Date.now() + 30_000;
+      }
       return fallback;
     }
   }
@@ -212,8 +229,12 @@ export class OffRouteDetourMatcher {
       `${this.baseUrl}/match/v1/driving/${coordsStr}` +
       `?geometries=geojson&overview=full&tidy=true&timestamps=${timestampsStr}&radiuses=${radiusesStr}`;
 
-    const res = await this.fetchImpl(url);
-    if (!res.ok) return fallback;
+    const res = await this.fetchImpl(url, {
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
+    });
+    if (!res.ok) {
+      throw new Error(`OSRM HTTP ${res.status}`);
+    }
 
     const data = (await res.json()) as {
       code?: string;
@@ -254,8 +275,11 @@ export class OffRouteDetourMatcher {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
     });
-    if (!res.ok) return fallback;
+    if (!res.ok) {
+      throw new Error(`Valhalla HTTP ${res.status}`);
+    }
 
     const data = (await res.json()) as {
       trip?: { legs?: Array<{ shape?: string }> };

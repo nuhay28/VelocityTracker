@@ -1,0 +1,51 @@
+services:
+  ml-engine:
+    build:
+      context: .
+      dockerfile: Dockerfile.ml
+    container_name: velocitytrack-ml
+    restart: unless-stopped
+    environment:
+      ML_SIDECAR_TOKEN: ${ML_SIDECAR_TOKEN:-}
+    volumes:
+      - ./data/processed:/app/data/processed
+      - ./models:/app/models
+    ports:
+      - "127.0.0.1:8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/api/ml/metrics').read()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: velocitytrack-api
+    restart: unless-stopped
+    depends_on:
+      ml-engine:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      JWT_SECRET: ${JWT_SECRET:-change-me-to-a-long-random-secret}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@velocitytrack.et}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe123!}
+      DEVICE_INGEST_SECRET: ${DEVICE_INGEST_SECRET:-change-me-device-ingest-secret}
+      UPLOAD_SIGNING_SECRET: ${UPLOAD_SIGNING_SECRET:-change-me-upload-signing-secret}
+      ALLOW_SELF_REGISTER_CREW: ${ALLOW_SELF_REGISTER_CREW:-false}
+      ML_SIDECAR_URL: http://ml-engine:8001
+      ML_SIDECAR_TOKEN: ${ML_SIDECAR_TOKEN:-}
+      STATE_PERSISTENCE_PATH: /app/data/runtime/state.json
+    volumes:
+      - ./uploads:/app/uploads
+      - ./data/runtime:/app/data/runtime
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3

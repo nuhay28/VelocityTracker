@@ -27,6 +27,13 @@ describe('AppController', () => {
         stopsCount: 0,
         terminalsCount: 0,
         activeBuses: 0,
+        persistence: {
+          enabled: false,
+          filePath: null,
+        },
+        mlSidecar: expect.objectContaining({
+          url: expect.any(String),
+        }),
       });
     });
   });

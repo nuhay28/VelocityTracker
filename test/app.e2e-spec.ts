@@ -1,6 +1,9 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { createHmac } from 'crypto';
+import { unlinkSync } from 'fs';
+import { join } from 'path';
+import sharp from 'sharp';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
@@ -243,6 +246,34 @@ describe('VelocityTrack API (e2e)', () => {
       .expect(200);
     expect((pingRes.body as ApiEnvelope<{ position: { isSimulated: boolean; source: string } }>).data.position.isSimulated).toBe(false);
 
+    // Signatureless passive BLE pairing must NOT bypass distant anti-spoof takeover
+    const passiveChallenge = (
+      (
+        await request(app.getHttpServer())
+          .post('/tracking/ble/challenge')
+          .set('Authorization', `Bearer ${ticketerToken}`)
+          .send({ busId: bus56Id })
+          .expect(200)
+      ).body as ApiEnvelope<{ challengeId: string }>
+    ).data;
+
+    await request(app.getHttpServer())
+      .post('/tracking/ble/pair')
+      .set('Authorization', `Bearer ${ticketerToken}`)
+      .send({
+        busId: bus56Id,
+        challengeId: passiveChallenge.challengeId,
+        beaconId: 'VT-BLE-5601',
+        rssi: -68,
+      })
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .post('/tracking/crew/takeover')
+      .set('Authorization', `Bearer ${ticketerToken}`)
+      .send({ busId: bus56Id, lat: 8.85, lng: 38.89, bleConnected: true })
+      .expect(403);
+
     await request(app.getHttpServer())
       .post('/tracking/crew/heartbeat')
       .set('Authorization', `Bearer ${ticketerToken}`)
@@ -256,21 +287,68 @@ describe('VelocityTrack API (e2e)', () => {
       .expect(200);
     expect((handoverRes.body as ApiEnvelope<{ activeSource: string }>).data.activeSource).toBe('TICKETER_FAILOVER');
 
-    // 3. Hardware ping guard check + override
+    // 3. Hardware ping guard check (timestamped HMAC, anti-replay, stale timestamp block)
     await request(app.getHttpServer())
       .post('/tracking/hardware/ping')
       .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615 })
       .expect(401);
 
+    const hwTs = String(Date.now());
     const hwSig = createHmac('sha256', 'e2e-device-secret')
-      .update(`${bus56HwId}:9.0105:38.7615`)
+      .update(`${bus56HwId}:${hwTs}:9.0105:38.7615`)
       .digest('hex');
+
+    // Stale >300s timestamp rejected
+    const staleTs = String(Date.now() - 400_000);
+    const staleSig = createHmac('sha256', 'e2e-device-secret')
+      .update(`${bus56HwId}:${staleTs}:9.0105:38.7615`)
+      .digest('hex');
+    await request(app.getHttpServer())
+      .post('/tracking/hardware/ping')
+      .set('X-Device-Timestamp', staleTs)
+      .set('X-Device-Signature', staleSig)
+      .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615, speedMps: 7 })
+      .expect(401);
+
     const hwRes = await request(app.getHttpServer())
       .post('/tracking/hardware/ping')
+      .set('X-Device-Timestamp', hwTs)
       .set('X-Device-Signature', hwSig)
       .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615, speedMps: 7 })
       .expect(200);
     expect((hwRes.body as ApiEnvelope<{ activeSource: string }>).data.activeSource).toBe('HARDWARE_GPS');
+
+    // Exact replay of the same signed hardware frame must fail with 401
+    await request(app.getHttpServer())
+      .post('/tracking/hardware/ping')
+      .set('X-Device-Timestamp', hwTs)
+      .set('X-Device-Signature', hwSig)
+      .send({ hardwareDeviceId: bus56HwId, lat: 9.0105, lng: 38.7615, speedMps: 7 })
+      .expect(401);
+
+    // 4. Signed report photo URL gating (403 unsigned, 200 signed)
+    const reportImg = await sharp({
+      create: { width: 2, height: 2, channels: 3, background: { r: 20, g: 100, b: 220 } },
+    })
+      .png()
+      .toBuffer();
+    const reportCreateRes = await request(app.getHttpServer())
+      .post('/reports')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .field('busId', bus56Id)
+      .field('type', 'delay')
+      .field('description', 'Bus held at Piassa junction')
+      .attach('file', reportImg, 'evidence.png')
+      .expect(201);
+    const createdReport = (reportCreateRes.body as ApiEnvelope<{ photoUrl: string | null }>).data;
+    expect(createdReport.photoUrl).toMatch(/^\/uploads\/rpt-/);
+    const signedPath = createdReport.photoUrl!;
+    const unsignedPath = signedPath.split('?')[0];
+    await request(app.getHttpServer()).get(unsignedPath).expect(403);
+    await request(app.getHttpServer()).get(signedPath).expect(200);
+    try {
+      unlinkSync(join(process.cwd(), 'uploads', unsignedPath.split('/').pop()!));
+    } catch {}
 
     // 4. Admin fleet health snapshot
     const healthRes = await request(app.getHttpServer())

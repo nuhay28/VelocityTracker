@@ -136,6 +136,60 @@ describe('TelemetryService (Multi-Source, BLE, Failover & Anti-Teleportation)', 
     expect(paired.activeSource).toBe('BLE_VEHICLE_LINK');
   });
 
+  it('blocks distant takeover after signatureless passive_rssi BLE pairing while permitting cryptographic BLE takeover', () => {
+    const route = routes.findOne('AB056');
+    const path = tracking.getDirectionalPath(route, 'outbound');
+    const driverUser = { sub: driverId, role: Role.Driver };
+    const ticketerUser = { sub: ticketerId, role: Role.Ticketer };
+    const t0 = 1_700_000_000_000;
+    const p0 = pointAt(path, 1200);
+
+    telemetry.ingestCrewPing(driverUser, { busId, lat: p0.lat, lng: p0.lng }, t0);
+
+    const ch1 = telemetry.createBleChallenge(busId, ticketerUser, t0 + 1000);
+    const passivePair = telemetry.pairBle(
+      {
+        busId,
+        challengeId: ch1.challengeId,
+        beaconId: 'VT-BLE-5601',
+        rssi: -68,
+      },
+      ticketerUser,
+      t0 + 2000,
+    );
+    expect(passivePair.bleTrust).toBe('passive_rssi');
+
+    expect(() =>
+      telemetry.takeover(
+        ticketerUser,
+        { busId, lat: p0.lat + 0.09, lng: p0.lng + 0.09, bleConnected: true },
+        t0 + 3000,
+      ),
+    ).toThrow('TAKEOVER_LOCATION_MISMATCH');
+
+    const ch2 = telemetry.createBleChallenge(busId, ticketerUser, t0 + 4000);
+    const cryptoSig = createHmac('sha256', 'test-secret').update(ch2.nonce).digest('hex');
+    const cryptoPair = telemetry.pairBle(
+      {
+        busId,
+        challengeId: ch2.challengeId,
+        beaconId: 'VT-BLE-5601',
+        rssi: -58,
+        signature: cryptoSig,
+      },
+      ticketerUser,
+      t0 + 5000,
+    );
+    expect(cryptoPair.bleTrust).toBe('cryptographic');
+
+    const okTakeover = telemetry.takeover(
+      ticketerUser,
+      { busId, bleConnected: true },
+      t0 + 6000,
+    );
+    expect(okTakeover.activeSource).toBe('TICKETER_FAILOVER');
+  });
+
   it('automatically fails over from Driver to armed Ticketer on >15s silence and recovers cleanly without teleportation', () => {
     const route = routes.findOne('AB056');
     const path = tracking.getDirectionalPath(route, 'outbound');

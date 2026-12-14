@@ -35,7 +35,12 @@ GTFS_PRODUCER_URL = (
     "https://gitlab.com/digitaltransport/data/africa/addis-ababa/-/raw/master/"
     "Addis%20Ababa%20GTFS_2023/et-addisababa.zip"
 )
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_MIRRORS = (
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://lz4.overpass-api.de/api/interpreter",
+)
+OVERPASS_HEADERS = {"User-Agent": "VelocityTrack-AddisHarvester/1.0"}
 GOOGLE_NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby"
 
 RAW_DIR = Path("data/raw")
@@ -258,24 +263,36 @@ def parse_gtfs_stops_and_routes(zip_path: Path | None) -> tuple[list[dict[str, A
 # Source 3: OpenStreetMap Overpass Bus Terminals & Stops (with Amharic names)
 # ---------------------------------------------------------------------------
 def harvest_osm_stops() -> list[dict[str, Any]]:
-    query = """
+    bbox_str = f"{BBOX['min_lat']},{BBOX['min_lon']},{BBOX['max_lat']},{BBOX['max_lon']}"
+    query = f"""
     [out:json][timeout:60];
-    area["name:en"="Addis Ababa"]->.searchArea;
     (
-      node["amenity"="bus_station"](area.searchArea);
-      way["amenity"="bus_station"](area.searchArea);
-      node["public_transport"="station"](area.searchArea);
-      node["highway"="bus_stop"](area.searchArea);
+      node["amenity"="bus_station"]({bbox_str});
+      way["amenity"="bus_station"]({bbox_str});
+      node["public_transport"="station"]({bbox_str});
+      node["highway"="bus_stop"]({bbox_str});
     );
     out center;
     """
-    print("[OSM Overpass] Querying Addis Ababa stations and bus stops...")
-    try:
-        resp = requests.post(OVERPASS_URL, data={"data": query}, timeout=75)
-        resp.raise_for_status()
-        elements = resp.json().get("elements", [])
-    except Exception as exc:
-        print(f"[OSM Overpass] Warning: Overpass fetch failed ({exc}) — continuing with other sources.")
+    print("[OSM Overpass] Querying Addis Ababa bbox stations and bus stops...")
+    elements: list[dict[str, Any]] = []
+    for mirror in OVERPASS_MIRRORS:
+        try:
+            resp = requests.post(
+                mirror,
+                data={"data": query},
+                headers=OVERPASS_HEADERS,
+                timeout=45,
+            )
+            resp.raise_for_status()
+            elements = resp.json().get("elements", [])
+            if elements:
+                print(f"[OSM Overpass] Retrieved {len(elements)} raw elements from {mirror}")
+                break
+        except Exception as exc:
+            print(f"[OSM Overpass] Mirror {mirror} failed ({exc})")
+    if not elements:
+        print("[OSM Overpass] Warning: all Overpass mirrors failed — continuing with other sources.")
         return []
 
     out: list[dict[str, Any]] = []

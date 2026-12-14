@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware.js';
+import { PersistenceModule } from './common/persistence/persistence.module.js';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { RolesGuard } from './common/guards/roles.guard.js';
 import { UsersModule } from './users/users.module.js';
@@ -21,6 +22,7 @@ import { AssistantModule } from './assistant/assistant.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 30 }]), // 30 requests/min per IP
+    PersistenceModule,
     UsersModule,
     AuthModule,
     RoutesModule,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-Simulates 7 days of bus arrivals/departures across shared Addis Ababa corridor segments.
+Simulates 7 days of bus arrivals/departures across priority Addis Ababa demo corridors
+plus top shared corridor segments.
 Writes `data/processed/segment_observations.csv` matching the live geofence recorder schema.
 """
 
@@ -15,16 +16,101 @@ import numpy as np
 import pandas as pd
 
 SEGMENTS_PATH = Path("data/processed/corridor_segments.json")
+TRANSIT_DATASET_PATH = Path("data/addis_transit_data.json")
 OBS_OUT_PATH = Path("data/processed/segment_observations.csv")
 EAT_TZ = timezone(timedelta(hours=3))
+
+PRIORITY_ROUTE_CODES = {
+    "56", "AB056",
+    "1", "AB001",
+    "31", "AB031",
+    "53", "AB053",
+    "SH004", "4",
+    "SH016", "16",
+    "V-01", "V-02",
+}
+MATCH_RADIUS_M = 160.0
+EARTH_RADIUS_M = 6_371_000.0
+
+
+def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2.0 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
+
+
+def collect_priority_segment_ids(segments: list[dict]) -> set[str]:
+    priority_ids: set[str] = set()
+    for seg in segments:
+        routes = {str(r).strip().upper() for r in seg.get("shared_by_routes", [])}
+        if routes & {c.upper() for c in PRIORITY_ROUTE_CODES}:
+            priority_ids.add(seg["segment_id"])
+
+    if not TRANSIT_DATASET_PATH.exists():
+        return priority_ids
+
+    dataset = json.loads(TRANSIT_DATASET_PATH.read_text(encoding="utf-8"))
+    indexed: list[tuple[str, float, float, float, float]] = []
+    for seg in segments:
+        coords = (seg.get("geometry") or {}).get("coordinates") or []
+        if len(coords) < 2:
+            continue
+        indexed.append((
+            seg["segment_id"],
+            float(coords[0][1]),
+            float(coords[0][0]),
+            float(coords[-1][1]),
+            float(coords[-1][0]),
+        ))
+
+    upper_targets = {c.upper() for c in PRIORITY_ROUTE_CODES}
+    for route in dataset.get("routes", []):
+        code = str(route.get("route_number") or route.get("code") or "").strip().upper()
+        if code not in upper_targets:
+            continue
+        stops = sorted(route.get("stops", []), key=lambda s: int(s.get("order", 0)))
+        for idx in range(len(stops) - 1):
+            a, b = stops[idx], stops[idx + 1]
+            alat, alng = float(a["lat"]), float(a["lng"])
+            blat, blng = float(b["lat"]), float(b["lng"])
+            best_id = None
+            best_score = float("inf")
+            for seg_id, f_lat, f_lng, t_lat, t_lng in indexed:
+                df = haversine_m(alat, alng, f_lat, f_lng)
+                if df > MATCH_RADIUS_M:
+                    continue
+                dt = haversine_m(blat, blng, t_lat, t_lng)
+                if dt > MATCH_RADIUS_M:
+                    continue
+                if df + dt < best_score:
+                    best_score = df + dt
+                    best_id = seg_id
+            if best_id:
+                priority_ids.add(best_id)
+            best_rev_id = None
+            best_rev_score = float("inf")
+            for seg_id, f_lat, f_lng, t_lat, t_lng in indexed:
+                df = haversine_m(blat, blng, f_lat, f_lng)
+                if df > MATCH_RADIUS_M:
+                    continue
+                dt = haversine_m(alat, alng, t_lat, t_lng)
+                if dt > MATCH_RADIUS_M:
+                    continue
+                if df + dt < best_rev_score:
+                    best_rev_score = df + dt
+                    best_rev_id = seg_id
+            if best_rev_id:
+                priority_ids.add(best_rev_id)
+
+    return priority_ids
 
 
 def congestion_multiplier(hour_float: float, day_of_week: int) -> float:
     is_weekend = day_of_week >= 5
     base = 1.0 if not is_weekend else 0.88
-    # Morning peak around 08:15 EAT
     morning = (0.85 if not is_weekend else 0.20) * math.exp(-0.5 * ((hour_float - 8.25) / 1.1) ** 2)
-    # Evening peak around 17:45 EAT
     evening = (1.05 if not is_weekend else 0.30) * math.exp(-0.5 * ((hour_float - 17.75) / 1.25) ** 2)
     return base + morning + evening
 
@@ -34,9 +120,16 @@ def main() -> None:
         raise FileNotFoundError(f"Run scripts/harvest_all_addis_stations.py first to create {SEGMENTS_PATH}")
 
     segments = json.loads(SEGMENTS_PATH.read_text(encoding="utf-8"))
-    # Select the top 30 most-shared segments so overlapping bus lines train shared links
-    segments.sort(key=lambda s: len(s.get("shared_by_routes", [])), reverse=True)
-    target_segments = segments[:30]
+    priority_ids = collect_priority_segment_ids(segments)
+
+    priority_segments = [s for s in segments if s["segment_id"] in priority_ids]
+    priority_segments.sort(key=lambda s: len(s.get("shared_by_routes", [])), reverse=True)
+
+    other_segments = [s for s in segments if s["segment_id"] not in priority_ids]
+    other_segments.sort(key=lambda s: len(s.get("shared_by_routes", [])), reverse=True)
+
+    max_segments = max(160, len(priority_segments))
+    target_segments = (priority_segments + other_segments)[:max_segments]
 
     rng = np.random.default_rng(42)
     start_day = datetime(2026, 12, 6, 5, 30, tzinfo=EAT_TZ)
@@ -47,7 +140,6 @@ def main() -> None:
         dow = day_start.weekday()
         is_holiday = 1 if day_offset == 6 else 0
 
-        # Emit trips every 20 minutes from 05:30 to 21:30 EAT
         for minute_offset in range(0, 16 * 60, 20):
             ts = day_start + timedelta(minutes=minute_offset)
             hour_f = ts.hour + ts.minute / 60.0
@@ -61,7 +153,6 @@ def main() -> None:
                 dist_m = float(seg["distance_m"])
                 elev_m = float(seg.get("elevation_gain_m", 0.0))
 
-                # Free-flow urban bus speed ~32 km/h (8.89 m/s), slowed by Addis congestion + noise
                 base_sec = dist_m / 8.89
                 crowd_idx = int(np.clip(round((mult - 0.8) * 1.4 + rng.normal(0, 0.3)), 0, 2))
                 crowd_label = ("low", "medium", "full")[crowd_idx]
@@ -90,7 +181,10 @@ def main() -> None:
 
     df = pd.DataFrame(rows)
     df.to_csv(OBS_OUT_PATH, index=False)
-    print(f"[Replay] Generated {len(df):,} stop-to-stop training observations across {len(target_segments)} shared segments -> {OBS_OUT_PATH}")
+    print(
+        f"[Replay] Generated {len(df):,} observations across {len(target_segments)} segments "
+        f"({len(priority_segments)} priority corridor links) -> {OBS_OUT_PATH}"
+    )
 
 
 if __name__ == "__main__":

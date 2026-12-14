@@ -31,6 +31,12 @@ import {
   type TrainingSample,
 } from './tree-ensemble.util.js';
 
+const MODEL_RANK: Record<EtaModelKind, number> = {
+  ml: 3,
+  ewma: 2,
+  kinematic: 1,
+};
+
 export interface TelemetryMotionEvent {
   busId: string;
   routeCode: string;
@@ -630,9 +636,16 @@ export class MlEtaService implements OnModuleInit {
     for (let idx = 0; idx < links.length; idx++) {
       const baseStop = base.stops[idx + 1];
       const matched = sidecarRes.matchedByLinkIndex.get(idx);
-      const segTravel = matched ? Math.round(matched.segmentTravelSec) : baseStop.segmentTravelSec;
+      const useSidecar = Boolean(
+        matched && MODEL_RANK[matched.etaModel] >= MODEL_RANK[baseStop.modelUsed],
+      );
+      const segTravel = useSidecar ? Math.round(matched!.segmentTravelSec) : baseStop.segmentTravelSec;
       const isFinalStop = idx === links.length - 1;
-      const dwell = isFinalStop ? 0 : matched ? Math.round(matched.predictedDwellSec) : baseStop.dwellSec;
+      const dwell = isFinalStop
+        ? 0
+        : useSidecar
+          ? Math.round(matched!.predictedDwellSec)
+          : baseStop.dwellSec;
       elapsedSec += segTravel + dwell;
 
       updatedStops.push({
@@ -641,8 +654,8 @@ export class MlEtaService implements OnModuleInit {
         cumulativeEtaMinutes: Math.round(elapsedSec / 60),
         segmentTravelSec: segTravel,
         dwellSec: dwell,
-        timeSlot15Min: matched ? matched.timeSlot15Min : baseStop.timeSlot15Min,
-        modelUsed: matched ? matched.etaModel : baseStop.modelUsed,
+        timeSlot15Min: useSidecar ? matched!.timeSlot15Min : baseStop.timeSlot15Min,
+        modelUsed: useSidecar ? matched!.etaModel : baseStop.modelUsed,
       });
     }
 
@@ -744,31 +757,34 @@ export class MlEtaService implements OnModuleInit {
 
     const dayOfWeek = new Date(nowMs).getDay();
     let elapsedSec = 0;
-    let modelUsed: EtaModelKind = sidecarRes.etaModel;
+    let modelUsed: EtaModelKind = fallback.etaModel;
 
     for (let i = slice.segStartIdx; i < slice.targetIdx; i++) {
       const linkIdx = i - slice.segStartIdx;
       const matched = sidecarRes.matchedByLinkIndex.get(linkIdx);
       const from = input.stops[i];
       const to = input.stops[i + 1];
+      const segId = makeSegmentId(from.id, to.id);
+      const currentSlot = (startSlot + Math.floor(elapsedSec / 900)) % 96;
+      const pred = this.predictSegmentDuration(segId, currentSlot, dayOfWeek, crowd);
+      const useSidecar = Boolean(
+        matched && MODEL_RANK[matched.etaModel] >= MODEL_RANK[pred.modelUsed],
+      );
 
       let segTravel: number;
       let segDwell: number;
-      if (matched) {
-        segTravel = matched.segmentTravelSec;
-        segDwell = matched.predictedDwellSec;
-        modelUsed = matched.etaModel;
+      if (useSidecar) {
+        segTravel = matched!.segmentTravelSec;
+        segDwell = matched!.predictedDwellSec;
+        modelUsed = matched!.etaModel;
       } else {
-        const segId = makeSegmentId(from.id, to.id);
-        const currentSlot = (startSlot + Math.floor(elapsedSec / 900)) % 96;
-        const pred = this.predictSegmentDuration(segId, currentSlot, dayOfWeek, crowd);
         segTravel = pred.travelTimeSec;
         segDwell = pred.dwellTimeSec;
         modelUsed = pred.modelUsed;
       }
 
       elapsedSec +=
-        i === slice.segStartIdx && !matched
+        i === slice.segStartIdx && !useSidecar
           ? segTravel * slice.firstSegmentRemainingFrac
           : segTravel;
 

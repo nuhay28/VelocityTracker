@@ -141,6 +141,7 @@ function loadIndexedSegments(jsonPath?: string): {
 export class MlSidecarClient {
   private readonly logger = new Logger(MlSidecarClient.name);
   private readonly baseUrl: string;
+  private readonly internalToken: string;
   private readonly disabled: boolean;
   private readonly segments: IndexedSidecarSegment[];
   private readonly segmentsById: Map<string, IndexedSidecarSegment>;
@@ -153,6 +154,7 @@ export class MlSidecarClient {
       process.env.ML_SIDECAR_URL ??
       DEFAULT_ML_SIDECAR_URL
     ).replace(/\/+$/, '');
+    this.internalToken = process.env.ML_SIDECAR_TOKEN?.trim() ?? '';
     const isTestEnv = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
     this.disabled =
       options?.enabled !== undefined ? !options.enabled : isTestEnv && !process.env.ML_SIDECAR_URL;
@@ -160,6 +162,14 @@ export class MlSidecarClient {
     const loaded = loadIndexedSegments(options?.segmentsJsonPath);
     this.segments = loaded.list;
     this.segmentsById = loaded.byId;
+  }
+
+  private buildHeaders(): Record<string, string> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (this.internalToken) {
+      headers['X-Internal-ML-Token'] = this.internalToken;
+    }
+    return headers;
   }
 
   getIndexedCount(): number {
@@ -210,7 +220,7 @@ export class MlSidecarClient {
     try {
       const res = await fetch(`${this.baseUrl}/api/ml/record-observation`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.buildHeaders(),
         body: JSON.stringify({
           segment_id: segmentId,
           bus_number: payload.busNumber,
@@ -251,7 +261,7 @@ export class MlSidecarClient {
     try {
       const res = await fetch(`${this.baseUrl}/api/ml/predict-route-eta`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: this.buildHeaders(),
         body: JSON.stringify({
           remaining_segment_ids: matchedLinks.map((m) => m.segmentId),
           current_segment_progress: Math.max(0, Math.min(1, input.currentSegmentProgress ?? 0)),

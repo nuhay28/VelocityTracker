@@ -90,6 +90,12 @@ export class AuthService implements OnModuleInit {
     if (dto.role === Role.Admin) {
       throw new ForbiddenException('Cannot self-register with admin role');
     }
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    const crewSelfReg = this.config.get<string>('ALLOW_SELF_REGISTER_CREW');
+    const blockCrew = (isProd && crewSelfReg !== 'true') || crewSelfReg === 'false';
+    if ((dto.role === Role.Driver || dto.role === Role.Ticketer) && blockCrew) {
+      throw new ForbiddenException('Crew accounts must be provisioned by an administrator');
+    }
     const email = dto.email.toLowerCase();
     if (this.users.findByEmail(email)) {
       throw new ConflictException('Email already registered');
