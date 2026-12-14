@@ -17,7 +17,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { getStoredToken } from '../lib/api';
-import { apiUrl } from '../lib/env';
+import { apiUrl, isStaticVercelDeployment } from '../lib/env';
 import { getRouteShape } from '../lib/geo';
 import {
   type DetourStateUpdate,
@@ -157,7 +157,8 @@ export function DriverBroadcaster({
   }, [activeRoute]);
 
   const canPostToBackend = Boolean(
-    user &&
+    !isStaticVercelDeployment() &&
+      user &&
       (user.role === 'driver' || user.role === 'ticketer' || user.role === 'admin') &&
       getStoredToken(),
   );

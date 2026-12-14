@@ -148,7 +148,10 @@ export function App() {
       api.listTrackedBuses(),
     ]);
 
-    const apiRoutes = apiRoutesRes.status === 'fulfilled' ? apiRoutesRes.value : [];
+    const apiRoutes =
+      apiRoutesRes.status === 'fulfilled' && Array.isArray(apiRoutesRes.value)
+        ? apiRoutesRes.value
+        : [];
     const dataset = datasetRes.status === 'fulfilled' ? datasetRes.value : null;
 
     if (dataset) {
@@ -159,11 +162,11 @@ export function App() {
     const merged = buildMergedRoutes(apiRoutes, dataset);
     setRoutes(merged);
 
-    if (busesRes.status === 'fulfilled') {
+    if (busesRes.status === 'fulfilled' && Array.isArray(busesRes.value)) {
       setBuses(busesRes.value);
     }
 
-    if (trackedRes.status === 'fulfilled') {
+    if (trackedRes.status === 'fulfilled' && Array.isArray(trackedRes.value)) {
       setPositionsMap((prev) => {
         const next = new Map(prev);
         for (const p of trackedRes.value) {

@@ -29,7 +29,7 @@ import type {
   SignalQuality,
   TripItinerary,
 } from '../types/transit';
-import { apiUrl } from './env';
+import { apiUrl, isStaticVercelDeployment } from './env';
 import { normalizeBusPosition, normalizeNearestResponse } from './geo';
 
 const TOKEN_KEY = 'velocitytrack_jwt';
@@ -89,6 +89,10 @@ export function clearAuthSession(): void {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (isStaticVercelDeployment()) {
+    throw new ApiError(503, 'Backend API URL is not configured for static preview');
+  }
+
   const token = getStoredToken();
   const headers = new Headers(init.headers);
 
@@ -102,10 +106,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(apiUrl(path), { ...init, headers });
   const text = await res.text();
   let parsed: ApiEnvelope<T> | Record<string, unknown> | null = null;
+  let invalidJson = false;
   try {
     parsed = text ? (JSON.parse(text) as ApiEnvelope<T>) : null;
   } catch {
     parsed = null;
+    invalidJson = text.trim().length > 0;
   }
 
   if (!res.ok) {
@@ -114,6 +120,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       ? errObj.message.join(', ')
       : errObj?.message || res.statusText || 'Request failed';
     throw new ApiError(res.status, msg);
+  }
+
+  if (invalidJson) {
+    throw new ApiError(502, 'Unexpected non-JSON response from API');
   }
 
   if (parsed && typeof parsed === 'object' && 'success' in parsed && 'data' in parsed) {

@@ -9,7 +9,7 @@ import type {
   StopApproachEvent,
   TelemetrySourceChangedEvent,
 } from '../types/transit';
-import { API_BASE_URL } from './env';
+import { API_BASE_URL, isStaticVercelDeployment } from './env';
 import { normalizeBusPosition } from './geo';
 
 export interface CrewPromoteEvent {
@@ -59,12 +59,7 @@ export class VelocitySocketClient {
     this.disconnect();
     this.currentToken = token;
 
-    if (
-      import.meta.env.PROD &&
-      !API_BASE_URL &&
-      typeof window !== 'undefined' &&
-      window.location.hostname.endsWith('.vercel.app')
-    ) {
+    if (isStaticVercelDeployment()) {
       return;
     }
 
