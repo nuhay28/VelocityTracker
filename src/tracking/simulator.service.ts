@@ -87,6 +87,12 @@ export class SimulatorService implements OnModuleInit, OnModuleDestroy {
       const speedMps = (4 + Math.random() * 4) * this.speedup; // 4-8 m/s baseline (~14-29 km/h)
       sim.progressM += speedMps * (TICK_MS / 1000);
       if (sim.progressM >= sim.path.total) {
+        // Reached the terminal: turn around and run the same route the other way
+        const nextDirection: BusDirection = sim.direction === 'outbound' ? 'inbound' : 'outbound';
+        const bus = this.buses.setDirection(sim.busId, nextDirection);
+        const route = this.routes.findOne(bus.routeId);
+        sim.direction = nextDirection;
+        sim.path = this.tracking.getDirectionalPath(route, nextDirection);
         sim.progressM = 0;
       }
 
