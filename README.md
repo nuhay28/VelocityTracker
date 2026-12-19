@@ -1,173 +1,572 @@
-# VelocityTrack
+# VelocityTracker
 
-Real-time public bus tracking for **Velocity Express** in **Addis Ababa, Ethiopia** — passenger route search, live bus positions, trip planning, crew telemetry and ML ETA prediction. The route data currently holds 5 demo routes (`V-01`–`V-05`, OSRM-generated shapes) with a **simulated** fleet of 40 buses (`VE-001`–`VE-040`, 8 per route, each running both directions). Simulated data is not verified operational data; replace it with the real route list and fleet when available.
+**Real-Time Public Bus Tracking for Velocity Express**
 
-Built with **NestJS v12 (TypeScript / ESM)**, **Socket.IO**, and a mobile-first + desktop **React 19 + Vite + Tailwind + Leaflet** web application.
+VelocityTracker is a public transportation tracking platform designed for **Velocity Express in Addis Ababa, Ethiopia**.
 
----
+The platform helps passengers find routes, view buses moving in real time, identify approaching buses, and estimate arrival times. It also provides dedicated interfaces for drivers, ticketers, and fleet administrators.
 
-## Key Features
+The project combines a NestJS backend, a React web application, live GPS simulation, route data, and real-time communication through Socket.IO.
 
-- **Addis Ababa Transit Network (`data/addis_transit_data.json`):** 211 bidirectional routes (134 Anbessa, 72 Sheger, 5 Green Addis electric corridors `V-01`–`V-05`) with OSRM/GTFS road-snapped polylines, 1,194 deduplicated stops, and 41 terminals with Amharic (`nameAm`) labels.
-- **Yango/Uber-Style Rider Experience (`web/`):**
-  - Email Sign-In / Sign-Up (`passenger`, `driver`, `ticketer`) leading into an interactive **Addis Ababa-locked map** with **Street** and **Satellite** layers.
-  - **"Where to?" Shortest-Path Trip Planner (`GET /tracking/plan`):** Precomputed 5,480-node Route-Stop Dijkstra engine returning direct and 1-transfer itineraries with walking legs, transfer hubs, road polylines, and live next-bus ETAs.
-  - **Directional Nearest Bus (`GET /tracking/nearest`):** Finds approaching buses ahead of your stop (filtering out buses that already passed), using EMA smoothed speed + `20s` per-stop dwell penalties.
-  - **Next-Stop Approach Banner:** Live geofence alerts (`APPROACHING` within 350 m / 90 s, `AT_STOP` within 60 m).
-  - **Transit Assistant & Photo Problem Reports:** Grounded AI/fallback Q&A (`POST /assistant/ask`) and multipart incident reports (`POST /reports`) validated with `file-type` + `sharp`.
-- **5-Tier Crew Telemetry & Automatic Driver-to-Ticketer Failover:**
-  - Source priority: `HARDWARE_GPS` > `BLE_VEHICLE_LINK` > `DRIVER_PHONE` > `TICKETER_FAILOVER` > `SIMULATOR`.
-  - **Web Bluetooth Pairing:** Cryptographic challenge-response GATT handshake (`POST /tracking/ble/challenge`, `POST /tracking/ble/pair`).
-  - **Automatic Watchdog (`WatchdogService`):** Promotes the bus's armed Ticketer ("Weyala") automatically if the driver's phone goes silent (`> 15s`), hits `<= 10%` battery, or drops signal (`offline`), with anti-spoof proximity takeover validation and non-teleporting driver fail-back (`<= 80m` convergence).
-- **Canonical Shared Stop-and-Segment Graph & Route Composer (`src/graph/`, `scripts/harvest_all_addis_stations.py`):**
-  - Harvests Google Places API (New) recursive quad-tree circles, Mobility Database `tld-6782` GTFS (442 routes / 2,042 raw pins -> 1,150 canonical stops & 2,175 directed segments, 886 multi-route), and OSM Overpass into `data/processed/`.
-  - Runtime `GraphService` indexes 1,194 canonical stops and 2,553 directed segments (1,068 shared across 2+ routes), exposing `GET /graph/stats`, `GET /graph/segments`, and `POST /routes/compose` (with Admin UI Route Composer + instant Day-1 ML speed inheritance).
-- **Self-Learning Stop-Interval ML ETA Engine (`src/ml/`, `backend/ml/`):**
-  - Records live stop-to-stop geofence arrivals/departures (`<= 30m`), updates 15-minute time-slot EWMA (`alpha = 0.25`) immediately, trains an in-process 10-tree Bagged CART ensemble + external Python FastAPI/scikit-learn `HistGradientBoostingRegressor` sidecar on `:8001` (`backend/ml/eta_predictor.py`), and enforces MAE chronological holdout promotion gates.
-- **Admin Fleet, Connection, Graph & ML Monitor:** Real-time KPI strip, 7-column Connection Matrix, live alert feed (`admin:connection-alert`), embedded Addis Fleet Map, crew/BLE/hardware device bindings, photo report triage, and **ML & Graph** tab (24h segment congestion heatmap, retrain/replay triggers, and Shared Canonical Route Composer).
-- **GTFS-RT v2.0 Feed:** Open real-time `VehiclePositions` JSON feed (`GET /tracking/gtfs-rt/vehicle-positions`).
+> **Important — Demo data:** This repository currently uses five simulated routes (`V-01`–`V-05`) and 40 simulated buses (`VE-001`–`VE-040`). The route shapes, stops, and vehicle assignments are demonstration data, not verified operational information from Velocity Express.
 
 ---
 
-## Install and Run
+## Table of Contents
 
-Requirements: **Node.js 20+** and **npm**.
+- [Features](#features)
+- [Technology Stack](#technology-stack)
+- [Project Structure](#project-structure)
+- [How the System Works](#how-the-system-works)
+- [Getting Started](#getting-started)
+- [Running the Application](#running-the-application)
+- [Using VelocityTracker](#using-velocitytracker)
+- [Demo Network](#demo-network)
+- [API Overview](#api-overview)
+- [Optional Python ML Service](#optional-python-ml-service)
+- [Environment Configuration](#environment-configuration)
+- [Build and Test](#build-and-test)
+- [Known Limitations](#known-limitations)
+- [Future Improvements](#future-improvements)
+
+---
+
+## Features
+
+### Passenger Experience
+
+- **Route Search:** Search for routes using route codes or destination names.
+- **Route-Based Bus Filtering:** Selecting a route displays only the buses assigned to that route.
+- **Live Bus Map:** View simulated bus positions on an interactive map.
+- **Two-Direction Tracking:** Follow buses traveling in either direction along a route.
+- **Nearest Bus:** Find approaching buses near a selected stop or location.
+- **Arrival Estimates:** View estimated arrival information.
+- **Bus Details:** View information about selected buses.
+- **Approaching-Stop Notifications:** Receive visual indicators when a bus approaches a stop.
+- **Trip Planning:** Access route-planning functionality.
+- **Transit Assistant:** Ask questions through the passenger assistant interface.
+- **Problem Reports:** Submit reports, including optional photos.
+
+### Driver and Ticketer Experience
+
+- Dedicated crew interface.
+- Driver position broadcasting.
+- GPS and telemetry reporting.
+- Bus assignment information.
+- Driver and ticketer coordination.
+- Ticketer standby and telemetry handover functionality.
+
+### Administrator Experience
+
+- Fleet monitoring dashboard.
+- Bus and crew management.
+- Driver and ticketer assignments.
+- Fleet connection monitoring.
+- ML and graph monitoring interfaces.
+- Incident report management.
+
+### Real-Time Communication
+
+- Socket.IO for live bus position updates.
+- Route-based subscriptions.
+- Bus direction-change events.
+- Telemetry source updates.
+- Crew and administrator events.
+
+### Bus Simulation
+
+The backend includes a GPS simulator that allows the application to demonstrate bus movement without physical tracking devices.
+
+- Simulated buses move along route shapes.
+- Bus positions are broadcast periodically.
+- Buses turn around at route terminals.
+- The simulator supports configurable speed settings.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | NestJS 12, TypeScript, Node.js |
+| Frontend | React 19, TypeScript, Vite |
+| Styling | Tailwind CSS 4 |
+| Interactive Maps | MapLibre GL |
+| Real-Time Communication | Socket.IO |
+| Authentication | JWT, bcrypt |
+| API Documentation | Swagger / OpenAPI |
+| Validation | class-validator, class-transformer |
+| Data | JSON route datasets and file-based runtime persistence |
+| Optional ML Service | Python, FastAPI, scikit-learn |
+
+---
+
+## Project Structure
+
+```text
+VelocityTracker/
+│
+├── backend/                     Python ML service
+│
+├── data/
+│   ├── addis_transit_data.json  Main route and stop dataset
+│   ├── processed/               Processed transit data
+│   └── runtime/                 Persisted application state
+│
+├── docs/                        Project documentation
+│
+├── models/                      ML model files
+│
+├── scripts/                     Data and ML utility scripts
+│
+├── src/                         NestJS backend
+│   ├── auth/                    Authentication
+│   ├── buses/                   Bus fleet management
+│   ├── common/                  Shared utilities and services
+│   ├── graph/                   Transit graph functionality
+│   ├── ml/                      ETA prediction
+│   ├── reports/                 Incident reports
+│   ├── routes/                  Route and stop management
+│   ├── tracking/                Live tracking and simulation
+│   └── users/                   User management
+│
+├── test/                        Backend tests
+│
+├── web/                         React frontend
+│   ├── public/
+│   │   └── data/                Browser-accessible route data
+│   └── src/
+│       ├── components/
+│       │   ├── admin/
+│       │   ├── crew/
+│       │   ├── map/
+│       │   └── rider/
+│       ├── lib/                 Frontend utilities
+│       ├── pages/               Application pages
+│       └── types/               TypeScript types
+│
+├── .env.example                 Environment variable template
+├── package.json                 Backend scripts and dependencies
+├── requirements-ml.txt          Optional ML dependencies
+├── VelocityTrack.postman_collection.json
+└── README.md
+```
+
+---
+
+## How the System Works
+
+VelocityTracker has three main parts:
+
+**1. Backend**
+
+The NestJS backend manages routes, buses, users, authentication, tracking, telemetry, and API requests.
+
+**2. Frontend**
+
+The React application provides separate experiences for passengers, drivers, ticketers, and administrators.
+
+**3. Real-Time Tracking**
+
+The backend simulator generates bus positions for demonstration purposes. Socket.IO distributes these updates to connected clients, allowing the frontend map to display moving buses.
+
+### Route-Based Bus Filtering
+
+The application uses route codes to identify which buses should appear on the passenger map.
+
+For example:
+
+- Selecting `V-01` displays buses `VE-001` through `VE-008`.
+- Selecting `V-03` displays buses `VE-017` through `VE-024`.
+- Switching routes updates the displayed buses accordingly.
+
+The other routes' buses are excluded from the selected route's results.
+
+---
+
+## Getting Started
+
+### Requirements
+
+Install the following before running the project:
+
+- Node.js 20 or newer
+- npm
+- Git
+- Python (optional, for the external ML service)
+
+### 1. Clone the Repository
 
 ```bash
-git clone <your-repository-url>
-cd "Velocity Tracker"
+git clone https://github.com/nuhay28/VelocityTracker.git
+
+cd VelocityTracker
+```
+
+### 2. Install Dependencies
+
+Install the backend dependencies:
+
+```bash
 npm install
+```
+
+Install the frontend dependencies:
+
+```bash
+npm --prefix web install
+```
+
+### 3. Configure Environment Variables
+
+Create your local environment file.
+
+**PowerShell:**
+
+```powershell
+Copy-Item .env.example .env
+```
+
+**Git Bash / macOS / Linux:**
+
+```bash
 cp .env.example .env
-# Edit .env and set JWT_SECRET, ADMIN_EMAIL, and ADMIN_PASSWORD
-npm run build:web
+```
+
+Open `.env` and configure the required settings.
+
+At minimum, set a secure `JWT_SECRET`, along with your local administrator email and password.
+
+Do not commit your `.env` file or share its secrets.
+
+---
+
+## Running the Application
+
+Run the backend and frontend in separate terminals.
+
+### Terminal 1 — Backend
+
+From the project root:
+
+```bash
 npm run start:dev
 ```
 
-- **Web App (Rider, Crew Cockpit & Admin Monitor):** http://localhost:3000
-- **Swagger API Docs:** http://localhost:3000/docs
-- **Health Check:** http://localhost:3000/health
-- **Postman Collection:** [VelocityTrack.postman_collection.json](./VelocityTrack.postman_collection.json)
-- **System Architecture PDF:** [VelocityTrack-System-Architecture.pdf](./VelocityTrack-System-Architecture.pdf)
+The NestJS server runs on:
 
-> For frontend hot-reload during UI development, run `npm run start:dev` in one terminal and `npm run dev:web` in another (Vite runs on `http://localhost:5173` and proxies API + Socket.IO requests to `:3000`).
+**http://localhost:3000**
 
-### Optional Python ML Sidecar (`:8001`)
+Check the backend health endpoint:
 
-To run the external scikit-learn `HistGradientBoostingRegressor` ETA sidecar alongside the NestJS server:
+http://localhost:3000/health
+
+Open the Swagger API documentation:
+
+http://localhost:3000/docs
+
+Wait for the backend to finish starting before opening the frontend.
+
+### Terminal 2 — Frontend
+
+From the project root:
+
+```bash
+npm run dev:web
+```
+
+The Vite development server runs on:
+
+**http://localhost:5173**
+
+Open the application:
+
+http://localhost:5173
+
+The frontend proxies API and Socket.IO requests to the backend at `http://localhost:3000` by default.
+
+If the backend is not running, the frontend may display connection errors such as `ECONNREFUSED`.
+
+### Production Build
+
+To build both applications:
+
+```bash
+npm run build:all
+```
+
+To start the compiled backend:
+
+```bash
+npm run start:prod
+```
+
+When the frontend has been built into `web/dist`, the backend can serve the built web application as well.
+
+---
+
+## Using VelocityTracker
+
+1. Start the backend and frontend.
+2. Open http://localhost:5173.
+3. Select **Explore Live Map** or sign in.
+4. Search for a route, such as `V-03`.
+5. Select the route.
+6. View the buses assigned to that route on the map.
+7. Select a bus to view its details.
+8. Switch to another route to see its buses.
+
+Passengers can explore the live map without creating an account. Features requiring authentication will prompt users to sign in.
+
+---
+
+## Demo Network
+
+The current demonstration network is configured for Velocity Express.
+
+| Item | Demo Configuration |
+|---|---|
+| Operator | Velocity Express |
+| Routes | 5 |
+| Route codes | V-01 to V-05 |
+| Stops | 20 |
+| Simulated buses | 40 |
+| Buses per route | 8 |
+| Vehicle IDs | VE-001 to VE-040 |
+| Directions | Outbound and inbound |
+
+### Bus Direction
+
+Each route supports two directions.
+
+Four buses initially start in the outbound direction, and four start in the inbound direction.
+
+When a simulated bus reaches its terminal, it changes direction and continues along the same route in the opposite direction.
+
+### Demo Crew
+
+Sample driver and ticketer assignments are configured for selected demo buses, including `VE-001`, `VE-002`, and `VE-009`.
+
+These assignments are intended for development and testing.
+
+---
+
+## API Overview
+
+The backend exposes REST API endpoints for the application's main functionality.
+
+The complete API schemas are available through Swagger:
+
+http://localhost:3000/docs
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | Backend health and loaded dataset information |
+| POST | `/auth/register` | Register an account |
+| POST | `/auth/login` | Authenticate a user |
+| GET | `/users/me` | Get the authenticated user's profile |
+| GET | `/routes` | Retrieve available routes |
+| GET | `/routes/:id` | Retrieve route details |
+| GET | `/routes/stops` | Search available stops |
+| GET | `/routes/terminals` | Retrieve terminal information |
+| GET | `/buses` | Retrieve buses |
+| GET | `/buses/:id` | Retrieve a specific bus |
+| GET | `/tracking/buses` | Retrieve live bus positions |
+| GET | `/tracking/nearest` | Find nearby approaching buses |
+| GET | `/tracking/plan` | Generate a trip plan |
+| GET | `/tracking/gtfs-rt/vehicle-positions` | Retrieve vehicle positions in GTFS-RT JSON format |
+| POST | `/tracking/telemetry/ping` | Submit crew telemetry |
+| POST | `/tracking/hardware/ping` | Submit hardware telemetry |
+| POST | `/reports` | Submit an incident report |
+| POST | `/assistant/ask` | Ask the transit assistant |
+
+### Route Filtering Example
+
+Retrieve buses on a specific route:
+
+```http
+GET http://localhost:3000/tracking/buses?route=V-03
+```
+
+Retrieve buses on another route:
+
+```http
+GET http://localhost:3000/tracking/buses?route=V-01
+```
+
+An unknown route code returns no matching buses.
+
+### Socket.IO
+
+The application uses Socket.IO for real-time communication.
+
+Public tracking clients can subscribe to a route and receive events such as:
+
+- `bus:position`
+- `bus:stop-approach`
+- `bus:telemetry-source-changed`
+- `bus:direction-changed`
+
+Crew and administrator clients also use authenticated Socket.IO events for their respective workflows.
+
+---
+
+## Optional Python ML Service
+
+The project includes an optional Python-based ETA prediction service.
+
+The main NestJS application can use its TypeScript ETA implementation without requiring the Python service.
+
+To run the external ML service, first create a Python virtual environment:
 
 ```bash
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
-.\.venv\Scripts\python.exe scripts/harvest_all_addis_stations.py
-.\.venv\Scripts\python.exe scripts/replay_training_week.py
-.\.venv\Scripts\python.exe backend/ml/train_eta_model.py
-.\.venv\Scripts\uvicorn.exe backend.ml.eta_predictor:app --host 127.0.0.1 --port 8001
 ```
 
-When `:8001` is running (or configured via `ML_SIDECAR_URL`), `src/ml/ml-sidecar.bridge.ts` (`backend/ml/event_recorder.ts`) automatically forwards live stop-to-stop arrivals (`POST /api/ml/record-observation`) and route ETA predictions (`POST /api/ml/predict-route-eta`), falling back seamlessly to the in-process TypeScript ML ensemble if `:8001` is offline.
-
----
-
-## Environment Variables
-
-Copy `.env.example` to `.env` (`.env` is gitignored and never committed):
-
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | HTTP/WebSocket port (default `3000`) |
-| `JWT_SECRET` | Secret key used to sign JWT access tokens |
-| `JWT_EXPIRES_IN_SECONDS` | JWT lifetime in seconds (default `3600`) |
-| `ADMIN_EMAIL` | Seeded admin login email created on startup |
-| `ADMIN_PASSWORD` | Seeded admin login password |
-| `CORS_ORIGIN` | Comma-separated allowed origins for HTTP & Socket.IO |
-| `SIMULATOR_ENABLED` | `true` to run the fleet GPS simulator for uncrewed buses |
-| `SIMULATOR_SPEEDUP` | Demo simulator speed multiplier (default `10`) |
-| `SEED_DEMO_CREW` | `true` to seed sample `driver56`, `ticketer56`, `rider` test accounts |
-| `DEMO_USER_PASSWORD` | Password for seeded non-admin demo accounts |
-| `DEVICE_INGEST_SECRET` | HMAC secret for dedicated vehicle hardware GPS & BLE signatures |
-| `TELEMETRY_SILENCE_MS` | Silence window before watchdog promotes Ticketer (default `15000`) |
-| `ANTHROPIC_API_KEY` | Optional; without it `/assistant/ask` uses deterministic fallback |
-| `AI_MODEL` | Anthropic model identifier |
-| `AI_TIMEOUT_MS` | AI request timeout before fallback (default `5000`) |
-
----
-
-## API Endpoints & Socket.IO
-
-Full interactive schemas live at `http://localhost:3000/docs` and in [VelocityTrack.postman_collection.json](./VelocityTrack.postman_collection.json).
-
-| Method | Path | Access | Description |
-| --- | --- | --- | --- |
-| `GET` | `/health` | Public | API status + loaded Addis routes/stops/terminals/buses counts |
-| `POST` | `/auth/register` | Public | Register `passenger`, `driver`, or `ticketer` (`admin` blocked) |
-| `POST` | `/auth/login` | Public (5/m) | Issue signed JWT `accessToken` |
-| `GET` | `/users/me` | Logged in | Authenticated user profile |
-| `POST` | `/users/me/avatar` | Logged in (5/m) | Upload profile avatar (`multipart/form-data`, field `file`) |
-| `GET` | `/users` | Admin | List users (supports `?role=driver\|ticketer\|passenger`) |
-| `GET` | `/routes` | Public | List 211 Addis routes (`?search=`, `?operator=`, `?includeShape=`) |
-| `GET` | `/routes/terminals` | Public | List 41 curated Addis terminals with Amharic names |
-| `GET` | `/routes/stops` | Public | Search 1,194 stops by name or proximity (`?q=`, `?lat=`, `?lng=`) |
-| `GET` | `/routes/:id` | Public | Full route by ID or code (`56`, `AB056`, `V-01`) with road polylines |
-| `POST` | `/routes` | Admin | Provision a new route (auto-indexed by Dijkstra planner) |
-| `POST` | `/routes/compose` | Admin | Compose route from ordered canonical stops (reusing `corridor_segments`) |
-| `GET` | `/graph/stats`, `/graph/segments` | Public | Canonical graph totals and searchable shared multi-route corridor segments |
-| `GET` | `/ml/status`, `/ml/heatmap/:id` | Public | Active ML ETA validation metrics, 7-day replay stats & 24h congestion heatmap |
-| `GET/POST` | `/ml/predict-route-eta` | Public | Time-advancing stop-by-stop ML arrival schedule (FastAPI `:8001` or TS fallback) |
-| `POST` | `/ml/retrain`, `/ml/replay-week` | Admin | Replay 7-day rush-hour traffic or trigger MAE-gated model retraining |
-| `GET` | `/buses`, `/buses/:id` | Public | Read fleet buses |
-| `GET` | `/buses/my-assigned` | Crew / Admin | Buses assigned to logged-in driver or ticketer |
-| `POST` | `/buses` | Admin | Register a new bus |
-| `PATCH` | `/buses/:id/driver` | Admin | Assign driver (`Role.Driver`) |
-| `PATCH` | `/buses/:id/ticketer` | Admin | Assign ticketer (`Role.Ticketer`) |
-| `PATCH` | `/buses/:id/telemetry-devices` | Admin | Bind `hardwareDeviceId` and `bleBeaconId` |
-| `GET` | `/tracking/buses` | Public | Live bus positions (`?route=56`) |
-| `GET` | `/tracking/nearest` | Public | Nearest approaching buses ahead of a stop or GPS location |
-| `GET` | `/tracking/plan` | Public | Dijkstra direct & 1-transfer trip planner |
-| `GET` | `/tracking/gtfs-rt/vehicle-positions` | Public | GTFS-RT v2.0 JSON `VehiclePositions` feed |
-| `POST` | `/tracking/telemetry/ping` | Crew / Admin (300/m) | Ingest crew GPS, battery, signal, BLE & crowd level |
-| `POST` | `/tracking/hardware/ping` | HMAC Device (300/m) | Ingest dedicated OBD/GPS hardware ping (`X-Device-Signature`) |
-| `POST` | `/tracking/crew/heartbeat` | Crew (60/m) | Ticketer standby readiness heartbeat |
-| `POST` | `/tracking/crew/handover` | Crew / Admin | Manual lease handover or fail-back |
-| `POST` | `/tracking/crew/takeover` | Crew / Admin | One-tap takeover with spatial/BLE anti-spoofing check |
-| `POST` | `/tracking/ble/challenge`, `/pair` | Crew / Admin | Web Bluetooth beacon challenge & pairing verification |
-| `GET` | `/tracking/admin/fleet-health` | Admin | Live fleet connection matrix, summary KPIs & alert stream |
-| `POST` | `/reports`, `GET /reports/mine` | Logged in | File incident report with optional photo; view own reports |
-| `GET` | `/reports`, `PATCH /reports/:id/status` | Admin | Review all reports and update status (`open`, `reviewing`, `resolved`) |
-| `POST` | `/assistant/ask` | Logged in (5/m) | Ask grounded transit assistant (5s timeout + fallback) |
-| `GET` | `/uploads/:filename` | Public | Stream sanitized WebP images |
-
-### Socket.IO Events
-
-- **Public:** emit `subscribe` with `{ routeCode: "56" }` or `{ routeCode: "all" }` -> receives `bus:position`, `bus:stop-approach`, `bus:telemetry-source-changed`, and `bus:direction-changed`.
-- **Authenticated Crew (`auth.token`):** emit `crew:register`, `crew:ping`, `crew:heartbeat`, `crew:takeover`; receive `crew:promote-telemetry` and `crew:standby-telemetry`.
-- **Authenticated Admin (`auth.token`):** emit `admin:subscribe-fleet`; receive `admin:fleet-health` and `admin:connection-alert`.
-
----
-
-## Security
-
-1. **Authentication & RBAC (Fail-Closed):** Global `JwtAuthGuard` protects every HTTP endpoint by default unless explicitly decorated `@Public()`. `RolesGuard` verifies `req.user.role` from signed JWT claims.
-2. **Password & Admin Protection:** Passwords are salted and hashed with `bcrypt` (never returned in API responses). `POST /auth/register` strictly rejects `admin` self-registration; the admin account is seeded solely from `.env`. Login returns an identical `401 Unauthorized` message for invalid email or password to prevent account enumeration.
-3. **Input Validation & Error Redaction:** Global `ValidationPipe` (`whitelist: true`, `forbidNonWhitelisted: true`, `transform: true`) strips unknown fields and rejects invalid DTO types with `400`. `AllExceptionsFilter` returns one consistent JSON error envelope while keeping stack traces strictly in server logs.
-4. **Rate Limiting & Headers:** `ThrottlerGuard` limits normal endpoints to 30 req/min/IP and tightens login, uploads, reports, and AI assistant routes to 5 req/min/IP (while allowing 300 req/min for authenticated 2s crew telemetry pings). `helmet` enforces strict HTTP security headers, CSP, and referrer policy, paired with allowlisted CORS origins.
-5. **Telemetry Anti-Spoofing & Anti-Teleportation:** Crew pings verify bus assignment (`driverId`/`ticketerId`); hardware pings verify HMAC `X-Device-Signature`; one-tap Ticketer takeover enforces BLE presence or physical radius bounds (`TAKEOVER_LOCATION_MISMATCH`); driver fail-back rejects stale coordinates (`> 80m` delta) to prevent bus jumping.
-6. **File Upload Hardening:** Multer enforces a 5 MB limit; `file-type` validates magic bytes from buffer headers; `sharp` caps input pixels (blocking decompression bombs), strips EXIF metadata, and re-encodes to WebP under UUID filenames; downloads enforce a strict UUID-`.webp` regex blocking `../` path traversal.
-7. **AI Safety & Secrets Hygiene:** `AssistantService` computes transit facts locally and instructs the LLM to treat user text as untrusted input with a 5-second `AbortSignal` timeout and deterministic fallback. `.env` and `uploads/` are gitignored and never committed.
-
----
-
-## Testing & Verification
+Install its dependencies:
 
 ```bash
-npm run build:all   # Compiles NestJS backend (dist/) and React frontend (web/dist/)
-npm run lint        # Runs oxlint --type-aware across src/ and test/
-npm test            # Runs Vitest unit & integration suites
-npm run test:e2e    # Runs Vitest Supertest + Socket.IO end-to-end suite
+# Windows
+.\.venv\Scripts\python.exe -m pip install -r requirements-ml.txt
+```
+
+Start the FastAPI service:
+
+```bash
+# Windows
+.\.venv\Scripts\python.exe -m uvicorn backend.ml.eta_predictor:app --host 127.0.0.1 --port 8001
+```
+
+The ML service uses port `8001` by default.
+
+Configure `ML_SIDECAR_URL` in `.env` if a different address is required.
+
+The external service is optional; the backend has a TypeScript fallback when the sidecar is unavailable.
+
+---
+
+## Environment Configuration
+
+The following variables are available in `.env.example`.
+
+| Variable | Purpose |
+|---|---|
+| `PORT` | Backend port (default `3000`) |
+| `JWT_SECRET` | Secret used to sign JWT tokens |
+| `JWT_EXPIRES_IN_SECONDS` | Access token lifetime |
+| `ADMIN_EMAIL` | Initial administrator email |
+| `ADMIN_PASSWORD` | Initial administrator password |
+| `CORS_ORIGIN` | Allowed frontend origins |
+| `SIMULATOR_ENABLED` | Enable or disable bus simulation |
+| `SIMULATOR_SPEEDUP` | Simulation speed multiplier |
+| `SEED_DEMO_CREW` | Enable demo crew seeding |
+| `DEMO_USER_PASSWORD` | Password for demo accounts |
+| `DEVICE_INGEST_SECRET` | Secret for hardware telemetry authentication |
+| `TELEMETRY_SILENCE_MS` | Crew telemetry silence threshold |
+| `ML_SIDECAR_URL` | External Python ML service address |
+| `GEMINI_API_KEY` | Optional Gemini API key |
+| `GEMINI_MODEL` | Gemini model configuration |
+| `ANTHROPIC_API_KEY` | Optional Anthropic API key |
+| `AI_MODEL` | AI assistant model configuration |
+| `AI_TIMEOUT_MS` | AI request timeout |
+
+Additional configuration options are documented in `.env.example`.
+
+---
+
+## Build and Test
+
+Run these commands from the project root.
+
+### Backend Build
+
+```bash
+npm run build
+```
+
+### Frontend Build
+
+```bash
+npm run build:web
+```
+
+### Build Both Applications
+
+```bash
+npm run build:all
+```
+
+### Lint
+
+```bash
+npm run lint
+```
+
+### Unit and Integration Tests
+
+```bash
+npm test
+```
+
+### End-to-End Tests
+
+```bash
+npm run test:e2e
 ```
 
 ---
 
-## Limitations & Next Steps
+## Known Limitations
 
-- **In-Memory Persistence:** Routes, stops, and terminals load from `data/addis_transit_data.json`, while users, live sessions, and reports live in memory. Migrating to PostgreSQL + PostGIS replaces only service internals (`ST_ClosestPoint` / `ST_LineLocatePoint`), keeping controllers, DTOs, and UI contracts unchanged.
-- **Token Revocation & Object Storage:** Access tokens expire after 1 hour without refresh-token rotation, and uploaded WebP images are stored locally under `uploads/` rather than S3/object storage.
+VelocityTracker is currently a development and demonstration project.
+
+- **Simulated network:** The five routes and 40 buses are demo data, not verified operational information.
+- **Single route assignment:** Each bus currently has one assigned route code. Assigning the same bus to multiple routes is not yet supported by the current fleet model.
+- **Simulated GPS:** Bus movement is generated by the backend simulator unless real telemetry sources are connected.
+- **Graph and ML data:** Some graph and ML monitoring functionality uses supporting datasets from earlier transit-network development. Its results should not be treated as verified Velocity Express operational metrics.
+- **Persistence:** Application state is stored locally in a JSON file rather than a production database.
+- **Production deployment:** Real fleet integration, operational route verification, and deployment configuration are still required.
+
+### Replacing the Demo Data
+
+When verified Velocity Express route and fleet information becomes available:
+
+1. Replace the route and stop data in `data/addis_transit_data.json`.
+2. Update the matching frontend copy in `web/public/data/addis_transit_data.json`.
+3. Update the demo fleet configuration in `src/buses/buses.service.ts`.
+4. Verify route codes, stops, directions, and bus assignments.
+5. Review saved runtime state in `data/runtime/state.json` when resetting the demo environment.
+6. Run the build and tests again.
+
+Avoid deleting runtime state without understanding that it can contain saved users, custom routes, bus assignments, and reports.
+
+---
+
+## Future Improvements
+
+Potential next steps include:
+
+- Integrating verified Velocity Express routes and stops.
+- Supporting buses assigned to multiple routes.
+- Connecting real GPS tracking devices.
+- Improving arrival-time prediction with real operational data.
+- Migrating runtime persistence to a production database.
+- Deploying the backend and frontend for public access.
+- Improving automated testing and production monitoring.
+
+---
+
+## Contributing
+
+Contributions and improvements are welcome.
+
+1. Create a branch for your changes.
+2. Keep commits focused and descriptive.
+3. Test your changes before submitting them.
+4. Never commit `.env`, `node_modules`, `dist`, or private runtime data.
+
+---
+
+## License
+
+This project is currently marked as unlicensed. A license should be added before the repository is distributed for reuse.
