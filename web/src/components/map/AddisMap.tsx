@@ -328,9 +328,9 @@ export function AddisMap({
       const pts = toLngLatCoords(getRouteShape(selectedRoute, selectedDirection));
       if (pts.length >= 2) return pts;
     }
-    const route56 = routes.find((r) => routeCodesMatch(r.code, 'AB056'));
-    if (route56) {
-      const pts = toLngLatCoords(getRouteShape(route56, 'outbound'));
+    const defaultRoute = routes[0];
+    if (defaultRoute) {
+      const pts = toLngLatCoords(getRouteShape(defaultRoute, 'outbound'));
       if (pts.length >= 2) return pts;
     }
     return DEFAULT_ADDIS_CURVE;

@@ -47,7 +47,7 @@ const SRC_RAW_GPS = 'yango-raw-gps-points';
 
 export function YangoBusMap({
   routeGeometry,
-  routeLabel = '56',
+  routeLabel = 'V-01',
   routeColor = '#0EA5E9',
   initialStyle = 'liberty',
   className = 'h-full w-full',
