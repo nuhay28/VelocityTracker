@@ -1,6 +1,6 @@
 # VelocityTrack
 
-Real-time public bus tracking, shortest-path trip planning, shared canonical transit graph, ML ETA prediction, and crew telemetry platform for **Addis Ababa, Ethiopia** — covering **Anbessa**, **Sheger**, and **Green Addis (Velocity Express)** buses across **211 live routes**, **1,194 stops**, and **42 curated Amharic-labeled terminals** (backed by a harvested **1,150-stop / 442-route GTFS** canonical network).
+Real-time public bus tracking for **Velocity Express** in **Addis Ababa, Ethiopia** — passenger route search, live bus positions, trip planning, crew telemetry and ML ETA prediction. The route data currently holds 5 demo routes (`V-01`–`V-05`, OSRM-generated shapes) with a **simulated** fleet of 40 buses (`VE-001`–`VE-040`, 8 per route, each running both directions). Simulated data is not verified operational data; replace it with the real route list and fleet when available.
 
 Built with **NestJS v12 (TypeScript / ESM)**, **Socket.IO**, and a mobile-first + desktop **React 19 + Vite + Tailwind + Leaflet** web application.
 
