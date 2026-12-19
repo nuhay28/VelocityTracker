@@ -97,8 +97,8 @@ export function DriverBroadcaster({
 
   const [plateNumber, setPlateNumber] = useState(assignedBus?.plateNumber ?? 'AA-56001');
   const [plateManuallyEdited, setPlateManuallyEdited] = useState(false);
-  const [operator, setOperator] = useState<BusOperator>(initialRoute?.operator ?? 'Anbessa');
-  const [selectedRouteCode, setSelectedRouteCode] = useState(initialRoute?.code ?? 'AB056');
+  const [operator, setOperator] = useState<BusOperator>(initialRoute?.operator ?? 'Velocity Express');
+  const [selectedRouteCode, setSelectedRouteCode] = useState(initialRoute?.code ?? 'V-01');
   const [crowdLevel, setCrowdLevel] = useState<'low' | 'medium' | 'full'>('medium');
   const [batteryPct, setBatteryPct] = useState<number>(82);
 
@@ -624,9 +624,7 @@ export function DriverBroadcaster({
                 onChange={(e) => setOperator(e.target.value as BusOperator)}
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               >
-                <option value="Anbessa">Anbessa</option>
-                <option value="Sheger">Sheger</option>
-                <option value="Green Addis">Green Addis</option>
+                <option value="Velocity Express">Velocity Express</option>
               </select>
             </label>
           </div>

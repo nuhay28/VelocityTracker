@@ -172,11 +172,7 @@ export function buildMergedRoutes(
         fareEtb: raw.fareEtb,
         color:
           raw.color ||
-          (raw.operator === 'Sheger'
-            ? '#E11D48'
-            : raw.operator === 'Green Addis'
-              ? '#059669'
-              : '#1779C2'),
+          '#059669',
         headwayMinutes: raw.headwayMinutes || 20,
         serviceWindow: raw.serviceWindow || { start: '05:00', end: '22:00' },
         stops: dir0.stops,
@@ -266,13 +262,7 @@ export function buildMergedRoutes(
         id: api.id,
         code: api.code,
         routeNumber: api.routeNumber ?? api.code.replace(/^(AB|SH)/i, ''),
-        operator:
-          api.operator ??
-          (api.code.toUpperCase().startsWith('SH')
-            ? 'Sheger'
-            : api.code.toUpperCase().startsWith('V-')
-              ? 'Green Addis'
-              : 'Anbessa'),
+        operator: 'Velocity Express',
         name: api.name,
         origin,
         destination: dest,

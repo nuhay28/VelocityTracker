@@ -629,7 +629,7 @@ export function CrewCockpit({
                     const r = routes.find((rt) => rt.id === b.routeId);
                     return (
                       <option key={b.id} value={b.id}>
-                        {b.plateNumber} · Line {r?.routeNumber ?? '56'} ({b.direction})
+                        {b.plateNumber} · Line {r?.routeNumber ?? '—'} ({b.direction})
                       </option>
                     );
                   })}

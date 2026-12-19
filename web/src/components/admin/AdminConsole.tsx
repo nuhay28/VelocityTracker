@@ -129,7 +129,7 @@ export function AdminConsole({
         return {
           busId: b.id,
           plateNumber: b.plateNumber,
-          routeCode: p?.routeCode ?? r?.code ?? '56',
+          routeCode: p?.routeCode ?? r?.code ?? 'V-01',
           direction: p?.direction ?? b.direction,
           activeSource: p?.source ?? 'SIMULATOR',
           connectionHealth: p?.connectionHealth ?? 'SIMULATED',
@@ -866,7 +866,7 @@ export function AdminConsole({
                               {bus.plateNumber}
                             </span>
                             <span className="text-xs font-bold text-[#111318]">
-                              Line {route?.routeNumber ?? '56'} · {bus.direction}
+                              Line {route?.routeNumber ?? '—'} · {bus.direction}
                             </span>
                           </div>
                           <span

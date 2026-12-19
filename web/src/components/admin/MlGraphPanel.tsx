@@ -90,7 +90,7 @@ export function MlGraphPanel({
   const [selectedStops, setSelectedStops] = useState<CanonicalStopOption[]>([]);
   const [routeCode, setRouteCode] = useState('');
   const [routeName, setRouteName] = useState('');
-  const [operator, setOperator] = useState<BusOperator>('Anbessa');
+  const [operator, setOperator] = useState<BusOperator>('Velocity Express');
   const [headwayMinutes, setHeadwayMinutes] = useState('12');
   const [composing, setComposing] = useState(false);
   const [composeResultMsg, setComposeResultMsg] = useState<string | null>(null);
@@ -891,9 +891,7 @@ export function MlGraphPanel({
                   onChange={(e) => setOperator(e.target.value as BusOperator)}
                   className="rounded-xl border border-[#E5E7EB] bg-white px-2 py-2 text-[11px] font-bold text-[#111318]"
                 >
-                  <option value="Anbessa">Anbessa</option>
-                  <option value="Sheger">Sheger</option>
-                  <option value="Green Addis">Green Addis</option>
+                  <option value="Velocity Express">Velocity Express</option>
                 </select>
                 <input
                   type="number"

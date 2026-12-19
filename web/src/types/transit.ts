@@ -1,7 +1,7 @@
 export type Role = 'passenger' | 'driver' | 'ticketer' | 'admin';
 
 export type BusDirection = 'outbound' | 'inbound';
-export type BusOperator = 'Anbessa' | 'Sheger' | 'Green Addis';
+export type BusOperator = 'Velocity Express';
 export type CrowdLevel = 'low' | 'medium' | 'full';
 
 export type TelemetrySource =
