@@ -9,7 +9,7 @@ export class ListRoutesQueryDto {
   @MaxLength(100)
   search?: string;
 
-  @ApiPropertyOptional({ example: 'Anbessa', description: 'Filter by operator (Anbessa, Sheger, Custom)' })
+  @ApiPropertyOptional({ example: 'Velocity Express', description: 'Filter by operator' })
   @IsOptional()
   @IsString()
   @MaxLength(40)

@@ -320,13 +320,13 @@ export class MlEtaService implements OnModuleInit {
           const baselineSec = Math.max(10, seg.distanceMeters / BASELINE_FREE_SPEED_MPS);
           const travelTimeSec = Number((baselineSec * baseMult * elevDraw * jitter).toFixed(1));
           const dwellTimeSec = Number((baseDwell * (0.9 + seededNoise(obsSeq + 7) * 0.2)).toFixed(1));
-          const routeRef = seg.sharedByRoutes[0]?.routeCode ?? 'AB056';
+          const routeRef = seg.sharedByRoutes[0]?.routeCode ?? 'V-01';
 
           const obs: SegmentObservation = {
             id: randomUUID(),
             segmentId: seg.segmentId,
             routeCode: routeRef,
-            operator: routeRef.startsWith('SH') ? 'Sheger' : routeRef.startsWith('V') ? 'Green Addis' : 'Anbessa',
+            operator: 'Velocity Express',
             busId: `sim-replay-${routeRef}`,
             departedAt: arrivedAt - Math.round(travelTimeSec * 1000),
             arrivedAt,
@@ -893,7 +893,7 @@ export class MlEtaService implements OnModuleInit {
         (s) =>
           s.distanceMeters >= 300 &&
           this.profiles.has(`${s.segmentId}:weekday:33`) &&
-          s.sharedByRoutes.some((r) => r.routeCode === 'AB056' || r.routeCode === 'V-01'),
+          s.sharedByRoutes.some((r) => r.routeCode === 'V-01'),
       ) ??
       shared.find((s) => this.profiles.has(`${s.segmentId}:weekday:33`)) ??
       shared[0];
