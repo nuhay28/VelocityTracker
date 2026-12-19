@@ -34,11 +34,10 @@ export function AssistantDrawer({
 }: AssistantDrawerProps) {
   const defaultRoute =
     selectedRoute ??
-    routes.find((r) => r.routeNumber === '56' || r.code === '56' || r.code === 'AB056') ??
     routes[0] ??
     null;
 
-  const [routeCode, setRouteCode] = useState<string>(defaultRoute?.code ?? 'AB056');
+  const [routeCode, setRouteCode] = useState<string>(defaultRoute?.code ?? 'V-01');
   const [direction, setDirection] = useState<BusDirection>(selectedDirection);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
@@ -58,8 +57,6 @@ export function AssistantDrawer({
   const selectableRoutes = useMemo(() => {
     const picked = new Map<string, BusRoute>();
     if (selectedRoute) picked.set(selectedRoute.code, selectedRoute);
-    const r56 = routes.find((r) => r.routeNumber === '56' || r.code === 'AB056' || r.code === '56');
-    if (r56) picked.set(r56.code, r56);
     for (const r of routes) {
       if (picked.size >= 80 && !r.code.startsWith('V-')) continue;
       if (!picked.has(r.code)) picked.set(r.code, r);

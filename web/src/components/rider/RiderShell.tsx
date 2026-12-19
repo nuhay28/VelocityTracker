@@ -96,10 +96,15 @@ export function RiderShell({
 
   const touchStartY = useRef<number | null>(null);
 
-  const selectedBus = useMemo(
-    () => positions.find((p) => p.busId === selectedBusId) ?? null,
-    [positions, selectedBusId],
-  );
+  // A selected bus only counts while it belongs to the selected route, so switching
+  // routes never leaves a bus from the previous route in the banner or detail card.
+  const selectedBus = useMemo(() => {
+    const bus = positions.find((p) => p.busId === selectedBusId) ?? null;
+    if (bus && selectedRoute && !routeCodesMatch(selectedRoute.code, bus.routeCode)) {
+      return null;
+    }
+    return bus;
+  }, [positions, selectedBusId, selectedRoute]);
 
   const activeBanner = useMemo(() => {
     if (stopApproachEvent) {

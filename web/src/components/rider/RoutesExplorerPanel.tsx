@@ -20,7 +20,6 @@ import {
 } from '../../lib/geo';
 import type {
   BusDirection,
-  BusOperator,
   BusPosition,
   BusRoute,
   NearestBusResponse,
@@ -59,7 +58,6 @@ export function RoutesExplorerPanel({
   onFindNearestForMe,
   onSelectBusOnMap,
 }: RoutesExplorerPanelProps) {
-  const [operatorFilter, setOperatorFilter] = useState<'ALL' | BusOperator>('ALL');
   const [search, setSearch] = useState('');
   const [routeEtaHorizon, setRouteEtaHorizon] = useState<{
     stopId: string;
@@ -107,17 +105,6 @@ export function RoutesExplorerPanel({
     };
   }, [selectedRoute?.code, selectedDirection, selectedStop?.id]);
 
-  const counts = useMemo(() => {
-    let anbessa = 0;
-    let sheger = 0;
-    let greenAddis = 0;
-    for (const r of routes) {
-      if (r.operator === 'Sheger') sheger += 1;
-      else if (r.operator === 'Green Addis') greenAddis += 1;
-      else anbessa += 1;
-    }
-    return { total: routes.length, anbessa, sheger, greenAddis };
-  }, [routes]);
 
   // Precompute active bus counts once per position tick instead of O(N*M) scans inside the route list
   const liveCountByRouteCode = useMemo(() => {
@@ -135,7 +122,6 @@ export function RoutesExplorerPanel({
   const filteredRoutes = useMemo(() => {
     const q = search.trim().toLowerCase();
     return routes.filter((r) => {
-      if (operatorFilter !== 'ALL' && r.operator !== operatorFilter) return false;
       if (!q) return true;
       return (
         r.code.toLowerCase().includes(q) ||
@@ -146,7 +132,7 @@ export function RoutesExplorerPanel({
         r.stops.some((s) => s.name.toLowerCase().includes(q))
       );
     });
-  }, [routes, operatorFilter, search]);
+  }, [routes, search]);
 
   if (selectedRoute) {
     const stops = getRouteStopsForDirection(selectedRoute, selectedDirection);
@@ -398,30 +384,6 @@ export function RoutesExplorerPanel({
         />
       </div>
 
-      {/* Minimal Operator Filter Chips */}
-      <div className="grid grid-cols-4 gap-1">
-        {(
-          [
-            { key: 'ALL', label: `All ${counts.total}` },
-            { key: 'Anbessa', label: `Anb ${counts.anbessa}` },
-            { key: 'Sheger', label: `Shg ${counts.sheger}` },
-            { key: 'Green Addis', label: `Grn ${counts.greenAddis}` },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setOperatorFilter(item.key)}
-            className={`rounded-xl border px-1.5 py-1.5 text-[10px] font-bold transition-colors truncate ${
-              operatorFilter === item.key
-                ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                : 'border-slate-200/80 bg-white text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
 
       {/* Virtualized Route List */}
       <div className="space-y-1.5">

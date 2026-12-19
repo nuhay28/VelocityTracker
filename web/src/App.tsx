@@ -199,7 +199,7 @@ export function App() {
         } else {
           // Baseline gateway fallback: subscribe directly to primary route(s)
           const synced = routesRef.current.filter((r) => r.apiSynced).slice(0, 6);
-          const fallbackCodes = synced.length > 0 ? synced.map((r) => r.code) : ['56', 'AB056'];
+          const fallbackCodes = synced.length > 0 ? synced.map((r) => r.code) : ['V-01'];
           for (const code of fallbackCodes) {
             const ack = await client.subscribeRoute(code);
             if (ack.ok && ack.positions) {
