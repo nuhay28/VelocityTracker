@@ -17,26 +17,10 @@ import { Bus, BusDirection, BusStatus } from './bus.interface.js';
 import { CreateBusDto } from './dto/create-bus.dto.js';
 import { TelemetryDevicesDto } from './dto/telemetry-devices.dto.js';
 
-const FEATURED_CORRIDORS = [
-  'AB001',
-  'AB003',
-  'AB014',
-  'AB022',
-  'AB025',
-  'AB031',
-  'AB042',
-  'AB049',
-  'AB053',
-  'AB061',
-  'AB076',
-  'AB093',
-  'AB110',
-  'SH004',
-  'SH016',
-  'SH027',
-  'V-01',
-  'V-02',
-] as const;
+// Velocity Express routes that get a simulated demo fleet.
+// DEMO DATA: these buses are simulated, not verified operational assignments.
+const VELOCITY_ROUTE_CODES = ['V-01', 'V-02', 'V-03', 'V-04', 'V-05'] as const;
+const BUSES_PER_ROUTE = 8; // 4 start outbound, 4 start inbound; every bus runs both directions
 
 @Injectable()
 export class BusesService implements OnModuleInit {
@@ -192,35 +176,23 @@ export class BusesService implements OnModuleInit {
   }
 
   private seedFleet(): void {
-    const route56 = this.routes.findByCode('56');
-    if (route56) {
-      for (let i = 1; i <= 6; i++) {
-        this.create({
-          plateNumber: `AA-5600${i}`,
-          routeId: route56.id,
-          direction: i <= 3 ? 'outbound' : 'inbound',
-          bleBeaconId: `VT-BLE-560${i}`,
-          hardwareDeviceId: i <= 2 ? `VT-HW-560${i}` : null,
-        });
-      }
-    }
-
-    for (const code of FEATURED_CORRIDORS) {
+    let vehicleNo = 1;
+    for (const code of VELOCITY_ROUTE_CODES) {
       const route = this.routes.findByCode(code);
       if (!route) continue;
-      const prefix = route.code.startsWith('SH') ? 'SH' : 'AA';
-      const numPad = route.routeNumber.padStart(2, '0');
-      for (let i = 1; i <= 2; i++) {
+      for (let i = 0; i < BUSES_PER_ROUTE; i++) {
+        const vehicleId = `VE-${String(vehicleNo).padStart(3, '0')}`;
         this.create({
-          plateNumber: `${prefix}-${numPad}00${i}`,
+          plateNumber: vehicleId,
           routeId: route.id,
-          direction: i === 1 ? 'outbound' : 'inbound',
-          bleBeaconId: `VT-BLE-${route.code}-${i}`,
-          hardwareDeviceId: code === 'AB001' && i === 1 ? 'VT-HW-0101' : null,
+          direction: i % 2 === 0 ? 'outbound' : 'inbound',
+          bleBeaconId: `VT-BLE-${vehicleId}`,
+          hardwareDeviceId: vehicleNo === 1 ? 'VT-HW-0101' : null,
         });
+        vehicleNo += 1;
       }
     }
-    this.logger.log(`Seeded ${this.buses.size} Addis Ababa fleet buses`);
+    this.logger.log(`Seeded ${this.buses.size} simulated Velocity Express buses`);
   }
 
   private restorePersistedBuses(): void {
@@ -262,7 +234,7 @@ export class BusesService implements OnModuleInit {
     const ticketer1 = this.users.findByEmail('ticketer1@velocitytrack.et');
 
     let changed = false;
-    for (const plate of ['AA-56001', 'AA-56002']) {
+    for (const plate of ['VE-001', 'VE-002']) {
       const bus = this.findByPlate(plate);
       if (!bus) continue;
       if (!bus.driverId && driver56) {
@@ -275,7 +247,7 @@ export class BusesService implements OnModuleInit {
       }
     }
 
-    const bus1 = this.findByPlate('AA-01001');
+    const bus1 = this.findByPlate('VE-009');
     if (bus1) {
       if (!bus1.driverId && driver1) {
         bus1.driverId = driver1.id;
