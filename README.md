@@ -23,6 +23,7 @@ The project combines a NestJS backend, a React web application, live GPS simulat
 - [Using VelocityTracker](#using-velocitytracker)
 - [Demo Network](#demo-network)
 - [API Overview](#api-overview)
+- [Security](#security)
 - [Optional Python ML Service](#optional-python-ml-service)
 - [Environment Configuration](#environment-configuration)
 - [Build and Test](#build-and-test)
@@ -198,7 +199,7 @@ Install the following before running the project:
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/nuhay28/VelocityTracker.git
+git clone [https://github.com/nuhay28/VelocityTracker.git](https://github.com/nuhay28/VelocityTracker.git)
 
 cd VelocityTracker
 ```
@@ -411,6 +412,24 @@ Crew and administrator clients also use authenticated Socket.IO events for their
 
 ---
 
+## Security
+
+VelocityTracker is built with defense-in-depth controls across authentication, input validation, file handling, and HTTP hardening:
+
+| Threat | Mitigation |
+| :--- | :--- |
+| **Brute-force & API flooding** | Global rate limiting via `ThrottlerModule` / `ThrottlerGuard` (`30 requests/minute` per IP) registered as the first global guard in `AppModule`. |
+| **Unauthorized access & privilege escalation** | Global `JwtAuthGuard` (verifies Bearer JWTs and token expiry; only routes explicitly marked `@Public()` bypass auth) followed by `RolesGuard` enforcing `@Roles()` (`admin`, `driver`, `ticketer`, `passenger`). |
+| **Password exposure / database leaks** | Passwords are hashed with `bcrypt` (10 salt rounds) before storage and are never stored or returned in plain text in any API response. |
+| **Secret leakage** | All credentials, API keys, and JWT secrets are loaded from environment variables via `ConfigModule` (`.env` is gitignored; only `.env.example` is committed). |
+| **HTTP header attacks & XSS** | `helmet` configured in `src/main.ts` with a strict Content Security Policy (CSP), `strict-origin-when-cross-origin` referrer policy, and explicit CORS origin allowlisting (`parseCorsOrigins`). |
+| **Malformed payloads & injection** | Global `ValidationPipe` validates and sanitizes all incoming request payloads against strict `class-validator` DTOs. |
+| **Malicious file uploads & path traversal** | `UploadsService` enforces a `5 MB` size cap, inspects real file signatures (magic bytes) via `file-type` instead of trusting client extensions/MIME types, re-encodes images with `sharp` (with `limitInputPixels: 24_000_000` to block decompression bombs), and saves files under server-generated UUID filenames validated against a strict `SAFE_NAME` regex. |
+| **Information leakage in errors** | Global `AllExceptionsFilter` catches all unhandled exceptions, logs stack traces internally via Nest `Logger`, and returns a consistent, sanitized JSON error shape to clients. |
+| **Upstream AI hangs or failures** | `AiService` enforces a configurable request timeout (`AI_TIMEOUT_MS`, default `8000ms`), and `AssistantService` catches provider/network failures to return a graceful fallback response. |
+
+---
+
 ## Optional Python ML Service
 
 The project includes an optional Python-based ETA prediction service.
@@ -570,3 +589,4 @@ Contributions and improvements are welcome.
 ## License
 
 This project is currently marked as unlicensed. A license should be added before the repository is distributed for reuse.
+````[cite: 7]
