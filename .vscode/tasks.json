@@ -1,0 +1,45 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Run VelocityTracker app",
+			"type": "shell",
+			"command": "npm",
+			"args": [
+				"run",
+				"start:all"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "test"
+		},
+		{
+			"label": "Reproduce signup API",
+			"type": "shell",
+			"command": "node",
+			"args": [
+				"-e",
+				"fetch('http://localhost:3000/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Test User',email:'copilot-test-'+Date.now()+'@example.com',password:'Password123!',role:'passenger'})}).then(async r=>console.log(r.status,await r.text())).catch(e=>{console.error(e);process.exit(1)})"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Reproduce signup endpoint",
+			"type": "shell",
+			"command": "curl.exe",
+			"args": [
+				"-i",
+				"-X",
+				"POST",
+				"http://localhost:3000/auth/register",
+				"-H",
+				"Content-Type: application/json",
+				"-d",
+				"{\"name\":\"Test User\",\"email\":\"copilot-test@example.com\",\"password\":\"Password123!\",\"role\":\"passenger\"}"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}
