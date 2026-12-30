@@ -33,6 +33,7 @@ import type {
 } from '../../types/transit';
 
 interface MlGraphPanelProps {
+  section: 'analytics' | 'routes';
   allStops: AddisRawStop[];
   terminals: AddisTerminal[];
   routes: BusRoute[];
@@ -64,6 +65,7 @@ const CONGESTION_PILL_CLASS: Record<CongestionLevel, string> = {
 };
 
 export function MlGraphPanel({
+  section,
   allStops,
   terminals,
   routes,
@@ -101,7 +103,7 @@ export function MlGraphPanel({
     const [statsRes, segsRes, mlRes] = await Promise.allSettled([
       api.getGraphStats(),
       api.getGraphSegments(),
-      api.getMlStatus(),
+      section === 'analytics' ? api.getMlStatus() : Promise.resolve(null),
     ]);
 
     if (statsRes.status === 'fulfilled') {
@@ -117,10 +119,17 @@ export function MlGraphPanel({
       setSegments(nextSegments);
     }
 
-    if (mlRes.status === 'fulfilled') {
+    if (mlRes.status === 'fulfilled' && mlRes.value) {
       setMlStatus(mlRes.value);
-    } else {
+    } else if (section === 'analytics') {
       setPanelError('ML status endpoint unavailable — verify backend ML module is running.');
+    }
+    if (
+      section === 'routes' &&
+      statsRes.status === 'rejected' &&
+      segsRes.status === 'rejected'
+    ) {
+      setPanelError('Canonical route graph is unavailable. Check the API connection and try again.');
     }
 
     setSelectedSegmentId((prev) => {
@@ -133,7 +142,7 @@ export function MlGraphPanel({
     });
 
     setLoadingInitial(false);
-  }, []);
+  }, [section]);
 
   useEffect(() => {
     void loadMlAndGraph();
@@ -162,10 +171,12 @@ export function MlGraphPanel({
   }, []);
 
   useEffect(() => {
-    if (selectedSegmentId) {
+    if (section === 'analytics' && selectedSegmentId) {
       void loadHeatmapForSegment(selectedSegmentId);
+    } else if (section !== 'analytics') {
+      setHeatmap(null);
     }
-  }, [selectedSegmentId, loadHeatmapForSegment]);
+  }, [section, selectedSegmentId, loadHeatmapForSegment]);
 
   const handleRetrain = async () => {
     setRetraining(true);
@@ -400,6 +411,8 @@ export function MlGraphPanel({
         </div>
       )}
 
+      {section === 'analytics' && (
+      <>
       {/* SECTION 1: ML ETA INTELLIGENCE & CONGESTION HEATMAP */}
       <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -728,7 +741,11 @@ export function MlGraphPanel({
           )}
         </div>
       </div>
+      </>
+      )}
 
+      {section === 'routes' && (
+      <>
       {/* SECTION 2: SHARED CANONICAL ROUTE COMPOSER */}
       <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1014,6 +1031,8 @@ export function MlGraphPanel({
           </form>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }
