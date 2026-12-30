@@ -42,8 +42,8 @@ export const TELEMETRY_SOURCE_META: Record<TelemetrySource, SourceVisualMeta> = 
     dotColor: '#2563EB',
   },
   TICKETER_FAILOVER: {
-    label: 'Ticketer Failover',
-    shortLabel: 'WEYALA',
+    label: 'Ticket Collector Failover',
+    shortLabel: 'COLLECTOR',
     bgClass: 'bg-amber-50',
     textClass: 'text-amber-700',
     borderClass: 'border-amber-200/80',
@@ -130,7 +130,7 @@ export const FAILOVER_REASON_LABEL: Record<FailoverReason, string> = {
   LOW_BATTERY: 'Driver battery <=10%',
   SIGNAL_OFFLINE: 'Driver signal dropped',
   MANUAL_HANDOVER: 'Manual crew handover',
-  TICKETER_TAKEOVER: 'Ticketer takeover',
+  TICKETER_TAKEOVER: 'Ticket Collector takeover',
   BLE_LINK_ESTABLISHED: 'Vehicle BLE paired',
   BLE_LINK_LOST: 'Vehicle BLE lost (>12s)',
   DRIVER_RECOVERED: 'Driver signal recovered',
@@ -138,8 +138,8 @@ export const FAILOVER_REASON_LABEL: Record<FailoverReason, string> = {
 };
 
 export const ROLE_LABEL: Record<Role, string> = {
-  passenger: 'Rider',
+  passenger: 'Passenger',
   driver: 'Bus Driver',
-  ticketer: 'Ticketer (Weyala)',
+  ticketer: 'Ticket Collector',
   admin: 'Fleet Admin',
 };
