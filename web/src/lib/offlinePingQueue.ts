@@ -9,7 +9,7 @@ export interface QueuedDriverPing {
   speed_kmh: number;
   heading: number;
   accuracy_m: number;
-  crowd_level: 'low' | 'medium' | 'full';
+  crowd_level?: 'low' | 'medium' | 'full';
   battery_pct?: number;
   recorded_at: string;
 }
