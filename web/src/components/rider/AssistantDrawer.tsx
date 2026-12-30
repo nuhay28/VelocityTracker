@@ -40,6 +40,7 @@ export function AssistantDrawer({
   const [routeCode, setRouteCode] = useState<string>(defaultRoute?.code ?? 'V-01');
   const [direction, setDirection] = useState<BusDirection>(selectedDirection);
   const [question, setQuestion] = useState('');
+  const [hasSentMessage, setHasSentMessage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<AssistantResponse | null>(null);
@@ -76,6 +77,7 @@ export function AssistantDrawer({
       return;
     }
 
+    setHasSentMessage(true);
     setError(null);
     setLoading(true);
     try {
@@ -169,18 +171,20 @@ export function AssistantDrawer({
           </div>
 
           {/* Quick Suggestion Chips */}
-          <div className="flex flex-wrap gap-1.5">
-            {QUICK_PROMPTS.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => void handleAsk(q)}
-                className="rounded-full border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] hover:bg-white px-3 py-1.5 text-[11px] font-medium text-[#111318] transition-colors text-left"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
+          {!hasSentMessage && (
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => void handleAsk(q)}
+                  className="rounded-full border border-[#E5E7EB] bg-[#F6F7F9] hover:border-[#111318] hover:bg-white px-3 py-1.5 text-[11px] font-medium text-[#111318] transition-colors text-left"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Input Box */}
           <form
