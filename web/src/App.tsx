@@ -1,11 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bus as BusIcon,
   Loader2,
   LogIn,
   Map as MapIcon,
   Radio,
   Shield,
+  Ticket,
   User as UserIcon,
 } from 'lucide-react';
 import { AuthScreen } from './components/auth/AuthScreen';
@@ -57,38 +57,23 @@ import type {
   StopApproachEvent,
 } from './types/transit';
 
-type WorkspaceView = 'rider' | 'driver' | 'crew' | 'admin';
-
-function isDriverPath(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.location.pathname.replace(/\/+$/, '') === '/driver';
-}
+type WorkspaceView = 'rider' | 'driver' | 'ticket-collector' | 'admin';
 
 function defaultViewForRole(user: PublicUser | null): WorkspaceView {
-  if (isDriverPath()) return 'driver';
   if (!user) return 'rider';
   if (user.role === 'admin') return 'admin';
-  if (user.role === 'driver' || user.role === 'ticketer') return 'crew';
+  if (user.role === 'driver') return 'driver';
+  if (user.role === 'ticketer') return 'ticket-collector';
   return 'rider';
 }
 
 export function App() {
   const [token, setToken] = useState<string | null>(() => getStoredToken());
   const [user, setUser] = useState<PublicUser | null>(() => getStoredUser());
-  const [guestMode, setGuestMode] = useState<boolean>(() => isDriverPath());
+  const [guestMode, setGuestMode] = useState(false);
   const [activeView, setActiveView] = useState<WorkspaceView>(() =>
     defaultViewForRole(getStoredUser()),
   );
-
-  const navigateView = useCallback((view: WorkspaceView) => {
-    setActiveView(view);
-    if (typeof window !== 'undefined') {
-      const targetPath = view === 'driver' ? '/driver' : '/';
-      if (window.location.pathname !== targetPath) {
-        window.history.replaceState(null, '', targetPath);
-      }
-    }
-  }, []);
 
   const [routes, setRoutes] = useState<BusRoute[]>([]);
   const [terminals, setTerminals] = useState<AddisTerminal[]>([]);
@@ -130,12 +115,19 @@ export function App() {
       .getMe()
       .then((fresh) => {
         setUser(fresh);
+        setActiveView(defaultViewForRole(fresh));
+        const targetPath = fresh.role === 'driver' ? '/driver' : '/';
+        if (window.location.pathname !== targetPath) {
+          window.history.replaceState(null, '', targetPath);
+        }
       })
       .catch((err) => {
         if (err instanceof ApiError && err.statusCode === 401) {
           clearAuthSession();
           setToken(null);
           setUser(null);
+          setActiveView('rider');
+          window.history.replaceState(null, '', '/');
         }
       });
   }, [token]);
@@ -467,7 +459,11 @@ export function App() {
     setToken(session.accessToken);
     setUser(session.user);
     setGuestMode(false);
-    navigateView(defaultViewForRole(session.user));
+    setActiveView(defaultViewForRole(session.user));
+    const targetPath = session.user.role === 'driver' ? '/driver' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, '', targetPath);
+    }
   };
 
   const handleSignOut = () => {
@@ -476,7 +472,8 @@ export function App() {
     setUser(null);
     setGuestMode(false);
     setProfileOpen(false);
-    navigateView('rider');
+    setActiveView('rider');
+    window.history.replaceState(null, '', '/');
   };
 
   // Show Onboarding / Sign-In screen when unauthenticated and not exploring as guest
@@ -486,15 +483,24 @@ export function App() {
         onAuthenticated={handleAuthenticated}
         onContinueAsGuest={() => {
           setGuestMode(true);
-          navigateView('rider');
+          setActiveView('rider');
+          window.history.replaceState(null, '', '/');
         }}
       />
     );
   }
 
-  const canAccessCrew =
-    user?.role === 'driver' || user?.role === 'ticketer' || user?.role === 'admin';
+  const canAccessTicketCollector = user?.role === 'ticketer';
   const canAccessAdmin = user?.role === 'admin';
+  const workspace =
+    activeView === 'driver'
+      ? { label: 'Driver Dashboard', icon: Radio }
+      : activeView === 'ticket-collector'
+        ? { label: 'Ticket Collector', icon: Ticket }
+        : activeView === 'admin'
+          ? { label: 'Fleet Command', icon: Shield }
+          : { label: 'Passenger Map', icon: MapIcon };
+  const WorkspaceIcon = workspace.icon;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[#F8FAFC]">
@@ -520,68 +526,13 @@ export function App() {
           </div>
         </div>
 
-        {/* Center Workspace Switcher */}
-        <nav className="flex items-center gap-0.5 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-0.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigateView('rider')}
-            title="Live Transit Map"
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
-              activeView === 'rider'
-                ? 'bg-[#0F172A] text-white shadow-xs'
-                : 'text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            <MapIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Map</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => navigateView('driver')}
-            title="Driver Broadcast Mode"
-            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
-              activeView === 'driver'
-                ? 'bg-[#2563EB] text-white shadow-xs'
-                : 'text-[#64748B] hover:text-[#0F172A]'
-            }`}
-          >
-            <Radio className="h-3.5 w-3.5 shrink-0" />
-            <span className="hidden sm:inline">Drive</span>
-          </button>
-
-          {canAccessCrew && (
-            <button
-              type="button"
-              onClick={() => navigateView('crew')}
-              title="Crew Cockpit"
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
-                activeView === 'crew'
-                  ? 'bg-[#0F172A] text-[#38BDF8] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
-              }`}
-            >
-              <BusIcon className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Crew</span>
-            </button>
-          )}
-
-          {canAccessAdmin && (
-            <button
-              type="button"
-              onClick={() => navigateView('admin')}
-              title="Fleet Command"
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition-all ${
-                activeView === 'admin'
-                  ? 'bg-[#0F172A] text-[#38BDF8] shadow-xs'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
-              }`}
-            >
-              <Shield className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Admin</span>
-            </button>
-          )}
-        </nav>
+        <div
+          aria-label="Current workspace"
+          className="inline-flex min-w-0 items-center gap-2 rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3 py-1.5 text-[11px] font-bold text-[#0F172A]"
+        >
+          <WorkspaceIcon className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />
+          <span className="truncate">{workspace.label}</span>
+        </div>
 
         {/* Right Profile / Auth Trigger */}
         <div className="flex items-center">
@@ -651,7 +602,7 @@ export function App() {
           />
         )}
 
-        {activeView === 'driver' && (
+        {activeView === 'driver' && user?.role === 'driver' && (
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center gap-2 text-xs font-semibold text-[#5C6472]">
@@ -670,12 +621,15 @@ export function App() {
           </Suspense>
         )}
 
-        {activeView === 'crew' && user && canAccessCrew && socketClientRef.current && (
+        {activeView === 'ticket-collector' &&
+          user &&
+          canAccessTicketCollector &&
+          socketClientRef.current && (
           <Suspense
             fallback={
               <div className="flex h-full items-center justify-center gap-2 text-xs font-semibold text-[#5C6472]">
                 <Loader2 className="h-4 w-4 animate-spin text-[#111318]" />
-                Loading Crew Cockpit…
+                Loading Ticket Collector Dashboard…
               </div>
             }
           >
@@ -691,7 +645,7 @@ export function App() {
               onPositionUpdate={handleCrewPositionUpdate}
             />
           </Suspense>
-        )}
+          )}
 
         {activeView === 'admin' && user && canAccessAdmin && socketClientRef.current && (
           <Suspense
