@@ -32,7 +32,7 @@ interface DemoAccount {
 
 const DEMO_ACCOUNTS: DemoAccount[] = [
   {
-    label: 'Rider',
+    label: 'Passenger',
     icon: UserCheck,
     email: 'rider@velocitytrack.et',
     password: 'VelocityDemo123!',
@@ -44,7 +44,7 @@ const DEMO_ACCOUNTS: DemoAccount[] = [
     password: 'VelocityDemo123!',
   },
   {
-    label: 'Weyala',
+    label: 'Ticket Collector',
     icon: Ticket,
     email: 'ticketer56@velocitytrack.et',
     password: 'VelocityDemo123!',
@@ -58,9 +58,9 @@ const REGISTER_ROLES: Array<{
   title: string;
   icon: typeof UserCheck;
 }> = [
-  { role: 'passenger', title: 'Rider', icon: UserCheck },
+  { role: 'passenger', title: 'Passenger', icon: UserCheck },
   { role: 'driver', title: 'Driver', icon: BusIcon },
-  { role: 'ticketer', title: 'Weyala', icon: Ticket },
+  { role: 'ticketer', title: 'Ticket Collector', icon: Ticket },
 ];
 
 export function AuthScreen({ onAuthenticated, onContinueAsGuest }: AuthScreenProps) {
