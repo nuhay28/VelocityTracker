@@ -167,6 +167,17 @@ describe('VelocityTrack API (e2e)', () => {
       .expect(200);
     passengerToken = (riderLogin.body as ApiEnvelope<{ accessToken: string }>).data.accessToken;
 
+    await request(app.getHttpServer())
+      .post('/tracking/telemetry/ping')
+      .set('Authorization', `Bearer ${passengerToken}`)
+      .send({ busId: 'not-a-vehicle' })
+      .expect(403);
+
+    await request(app.getHttpServer())
+      .get('/tracking/admin/fleet-health')
+      .set('Authorization', `Bearer ${driverToken}`)
+      .expect(403);
+
     // Non-admin blocked from GET /users
     await request(app.getHttpServer())
       .get('/users')
