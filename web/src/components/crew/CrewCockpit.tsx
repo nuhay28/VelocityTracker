@@ -63,7 +63,8 @@ interface BufferedPing {
   speedMps: number;
   headingDeg: number;
   accuracyMeters: number;
-  batteryPct: number;
+  batteryPct?: number;
+  crowdLevel?: CrowdLevel;
   signalQuality: SignalQuality;
   bleConnected: boolean;
   bleRssi?: number;
@@ -83,16 +84,19 @@ export function CrewCockpit({
   onClearPromoteEvent,
   onPositionUpdate,
 }: CrewCockpitProps) {
-  // Prefer bus assigned to current driver or ticketer
-  const assignedBus = useMemo(() => {
-    const direct = buses.find((b) => b.driverId === user.id || b.ticketerId === user.id);
-    return direct ?? buses[0] ?? null;
-  }, [buses, user.id]);
+  const assignedBuses = useMemo(
+    () =>
+      buses.filter((bus) =>
+        user.role === 'ticketer' ? bus.ticketerId === user.id : bus.driverId === user.id,
+      ),
+    [buses, user.id, user.role],
+  );
+  const assignedBus = assignedBuses[0] ?? null;
 
   const [selectedBusId, setSelectedBusId] = useState<string>(assignedBus?.id ?? '');
   const activeBus = useMemo(
-    () => buses.find((b) => b.id === selectedBusId) ?? assignedBus,
-    [buses, selectedBusId, assignedBus],
+    () => assignedBuses.find((bus) => bus.id === selectedBusId) ?? assignedBus,
+    [assignedBuses, selectedBusId, assignedBus],
   );
 
   const liveBusPos = useMemo(
@@ -101,26 +105,30 @@ export function CrewCockpit({
   );
 
   const activeRoute = useMemo(() => {
-    if (!activeBus) return routes[0] ?? null;
+    if (!activeBus) return null;
     return (
       routes.find(
         (r) =>
           r.id === activeBus.routeId ||
           (liveBusPos ? routeCodesMatch(r.code, liveBusPos.routeCode) : false),
       ) ??
-      routes[0] ??
       null
     );
   }, [activeBus, routes, liveBusPos]);
 
   const [direction, setDirection] = useState<BusDirection>(activeBus?.direction ?? 'outbound');
-  const [inputMode, setInputMode] = useState<TelemetryInputMode>('addis-drive-sim');
+  const [inputMode, setInputMode] = useState<TelemetryInputMode>(
+    user.role === 'ticketer' ? 'phone-gps' : 'addis-drive-sim',
+  );
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const [standbyArmed, setStandbyArmed] = useState(user.role === 'ticketer');
-  const [batteryPct, setBatteryPct] = useState<number>(84);
+  const [batteryPct, setBatteryPct] = useState<number | null>(null);
+  const [simulateBattery, setSimulateBattery] = useState(false);
+  const [testBatteryPct, setTestBatteryPct] = useState(82);
   const [signalQuality, setSignalQuality] = useState<SignalQuality>('good');
-  const [crowdLevel, setCrowdLevel] = useState<CrowdLevel>('medium');
+  const [crowdLevel, setCrowdLevel] = useState<CrowdLevel | null>(null);
   const [wakeLockActive, setWakeLockActive] = useState(false);
+  const reportedBatteryPct = simulateBattery ? testBatteryPct : batteryPct;
 
   const [bleOpen, setBleOpen] = useState(false);
   const [bleConnected, setBleConnected] = useState(false);
@@ -166,6 +174,12 @@ export function CrewCockpit({
     }
   }, [activeBus, selectedBusId]);
 
+  useEffect(() => {
+    if (selectedBusId && !assignedBuses.some((bus) => bus.id === selectedBusId)) {
+      setSelectedBusId(assignedBus?.id ?? '');
+    }
+  }, [assignedBuses, assignedBus, selectedBusId]);
+
   // Try reading real browser Battery Status API once if available
   useEffect(() => {
     const nav = navigator as Navigator & {
@@ -178,7 +192,7 @@ export function CrewCockpit({
           setBatteryPct(Math.round(batt.level * 100));
         })
         .catch(() => {
-          /* ignore unsupported battery API */
+          setBatteryPct(null);
         });
     }
   }, []);
@@ -238,7 +252,7 @@ export function CrewCockpit({
     return () => clearInterval(t);
   }, [hysteresisRemainingSec]);
 
-  // Auto-promote ticketer when server sends crew:promote-telemetry
+  // Auto-promote the ticket collector when the server hands off telemetry.
   useEffect(() => {
     if (promoteEvent && activeBus && promoteEvent.busId === activeBus.id) {
       setIsBroadcasting(true);
@@ -320,28 +334,42 @@ export function CrewCockpit({
 
   const computeAdaptiveCadenceMs = useCallback(
     (speedMps: number): number => {
-      if (batteryPct <= 15) return 8000;
+      if (reportedBatteryPct !== null && reportedBatteryPct <= 15) return 8000;
       if (speedMps >= 3.0) return 2000;
       if (speedMps >= 0.5) return 4000;
       return 10_000;
     },
-    [batteryPct],
+    [reportedBatteryPct],
   );
 
   const dispatchTelemetryPing = useCallback(async () => {
     if (!activeBus || !activeRoute) return;
     if (signalQuality === 'offline') {
       // Buffer latest fix locally while offline
-      const shape = getRouteShape(activeRoute, direction);
-      const sampled = samplePointAlongPolyline(shape, simProgressRef.current);
+      const sampled =
+        inputMode === 'phone-gps'
+          ? liveGpsRef.current
+          : (() => {
+              const shape = getRouteShape(activeRoute, direction);
+              const point = samplePointAlongPolyline(shape, simProgressRef.current);
+              return {
+                lat: point.lat,
+                lng: point.lng,
+                speedMps: 0,
+                headingDeg: point.headingDeg,
+                accuracyM: 12,
+              };
+            })();
+      if (!sampled) return;
       const buffered: BufferedPing = {
         busId: activeBus.id,
         lat: sampled.lat,
         lng: sampled.lng,
-        speedMps: 0,
+        speedMps: sampled.speedMps,
         headingDeg: sampled.headingDeg,
-        accuracyMeters: 12,
-        batteryPct,
+        accuracyMeters: sampled.accuracyM,
+        ...(reportedBatteryPct !== null ? { batteryPct: reportedBatteryPct } : {}),
+        ...(crowdLevel ? { crowdLevel } : {}),
         signalQuality,
         bleConnected,
         bleRssi: bleConnected ? bleRssi : undefined,
@@ -399,11 +427,11 @@ export function CrewCockpit({
       speedMps: Number(speedMps.toFixed(2)),
       headingDeg: Math.round(headingDeg),
       accuracyMeters,
-      batteryPct,
+      ...(reportedBatteryPct !== null ? { batteryPct: reportedBatteryPct } : {}),
       signalQuality,
       bleConnected,
       bleRssi: bleConnected ? bleRssi : undefined,
-      crowdLevel,
+      ...(crowdLevel ? { crowdLevel } : {}),
       clientTimestamp: new Date().toISOString(),
     };
 
@@ -431,7 +459,7 @@ export function CrewCockpit({
         onPositionUpdate(acceptedPos);
       }
       if (rejectedReason && rejectedReason.startsWith('FAILOVER_')) {
-        setStatusNotice(`Failover triggered (${rejectedReason}) — Ticketer promoted.`);
+        setStatusNotice(`Failover triggered (${rejectedReason}) — ticket collector promoted.`);
       }
 
       setLastPingInfo({
@@ -455,7 +483,7 @@ export function CrewCockpit({
     signalQuality,
     driveSpeedKmh,
     inputMode,
-    batteryPct,
+    reportedBatteryPct,
     bleConnected,
     bleRssi,
     crowdLevel,
@@ -481,7 +509,7 @@ export function CrewCockpit({
     return () => clearInterval(timer);
   }, [isBroadcasting, adaptiveCadenceMs]);
 
-  // Crew Heartbeat Loop: keeps Ticketer standby armed AND keeps paired BLE lease alive while waiting on GPS/Go Online
+  // Keep standby and paired BLE leases alive while waiting on GPS or a telemetry handoff.
   useEffect(() => {
     const waitingForFirstGpsFix = isBroadcasting && inputMode === 'phone-gps' && !liveGpsSample;
     const needsIdleBleLease = !isBroadcasting && bleConnected;
@@ -492,7 +520,7 @@ export function CrewCockpit({
       const payload = {
         busId: activeBus.id,
         armed: standbyArmed,
-        batteryPct,
+        ...(reportedBatteryPct !== null ? { batteryPct: reportedBatteryPct } : {}),
         signalQuality,
         bleConnected,
       };
@@ -513,13 +541,13 @@ export function CrewCockpit({
     inputMode,
     liveGpsSample,
     activeBus,
-    batteryPct,
+    reportedBatteryPct,
     signalQuality,
     bleConnected,
     socketClient,
   ]);
 
-  const handleHandoverToTicketer = async () => {
+  const handleHandoverToTicketCollector = async () => {
     if (!activeBus) return;
     setErrorMsg(null);
     try {
@@ -548,7 +576,7 @@ export function CrewCockpit({
         lat: liveGpsRef.current?.lat ?? fallbackLat,
         lng: liveGpsRef.current?.lng ?? fallbackLng,
         bleConnected,
-        reason: 'Ticketer one-tap takeover',
+        reason: 'Ticket Collector one-tap takeover',
       });
       setIsBroadcasting(true);
       setStandbyArmed(false);
@@ -560,8 +588,9 @@ export function CrewCockpit({
   };
 
   const handleSimulateBatteryDrop = () => {
-    setBatteryPct(8);
-    setStatusNotice('Battery set to 8% — server watchdog will trigger Ticketer failover.');
+    setSimulateBattery(true);
+    setTestBatteryPct(8);
+    setStatusNotice('Test battery set to 8% — server failover behavior is being simulated.');
   };
 
   const handleSimulateSignalDrop = () => {
@@ -570,18 +599,24 @@ export function CrewCockpit({
   };
 
   const handleRestoreSignalAndBattery = () => {
-    setBatteryPct(88);
+    setSimulateBattery(false);
     setSignalQuality('good');
-    setStatusNotice('Signal & battery restored to healthy (88%).');
+    setStatusNotice('Simulation cleared; reporting device battery when available.');
   };
 
   const isTicketer = user.role === 'ticketer';
-  const currentSource = liveBusPos?.source ?? 'SIMULATOR';
+  const currentSource = liveBusPos?.source;
+
+  if (!isTicketer) return null;
 
   return (
     <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F4F5F7]">
       <div className="mx-auto max-w-6xl p-4 sm:p-6 space-y-4">
-        {/* Promoted Failover Banner for Ticketer */}
+        <h1 className="font-display text-lg font-extrabold text-[#0F172A]">
+          Ticket Collector Dashboard
+        </h1>
+
+        {/* Promoted Failover Banner */}
         {promoteEvent && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-amber-400 bg-amber-50 px-4 py-3 shadow-sm">
             <div className="flex items-center gap-3">
@@ -590,10 +625,10 @@ export function CrewCockpit({
               </span>
               <div>
                 <div className="text-xs font-extrabold uppercase tracking-wider text-amber-900">
-                  Auto-Failover Triggered · Ticketer Promoted
+                  Auto-Failover Triggered · Ticket Collector Promoted
                 </div>
                 <div className="text-xs text-amber-800">
-                  {promoteEvent.reason} — broadcasting live GPS at {(promoteEvent.targetCadenceMs / 1000).toFixed(1)}s cadence.
+                  {promoteEvent.reason} — sending telemetry every {(promoteEvent.targetCadenceMs / 1000).toFixed(1)}s.
                 </div>
               </div>
             </div>
@@ -613,9 +648,15 @@ export function CrewCockpit({
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full bg-[#0F172A] px-2.5 py-0.5 font-mono-tabular text-[11px] font-bold text-[#38BDF8]">
-                  {isTicketer ? 'Weyala' : 'Driver'}
+                  Ticket Collector
                 </span>
-                <TelemetryBadge source={currentSource} />
+                {currentSource ? (
+                  <TelemetryBadge source={currentSource} />
+                ) : (
+                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                    Awaiting location
+                  </span>
+                )}
                 {liveBusPos && <HealthBadge health={liveBusPos.connectionHealth} />}
               </div>
 
@@ -623,9 +664,11 @@ export function CrewCockpit({
                 <select
                   value={activeBus?.id ?? ''}
                   onChange={(e) => setSelectedBusId(e.target.value)}
+                  disabled={assignedBuses.length === 0}
                   className="rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 font-mono-tabular text-sm font-bold text-[#111318] focus:border-[#111318] focus:bg-white focus:outline-none"
                 >
-                  {buses.map((b) => {
+                  {assignedBuses.length === 0 && <option value="">No assigned vehicle</option>}
+                  {assignedBuses.map((b) => {
                     const r = routes.find((rt) => rt.id === b.routeId);
                     return (
                       <option key={b.id} value={b.id}>
@@ -638,6 +681,7 @@ export function CrewCockpit({
                 <button
                   type="button"
                   onClick={() => setDirection((d) => (d === 'outbound' ? 'inbound' : 'outbound'))}
+                  disabled={!activeBus}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-xs font-bold text-[#111318] hover:bg-[#F6F7F9]"
                 >
                   <ArrowLeftRight className="h-3.5 w-3.5" />
@@ -654,6 +698,7 @@ export function CrewCockpit({
                   setIsBroadcasting((v) => !v);
                   setStatusNotice(null);
                 }}
+                disabled={!activeBus || !activeRoute}
                 className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white transition-all shadow-xs ${
                   isBroadcasting
                     ? 'bg-rose-600 hover:bg-rose-700'
@@ -677,6 +722,7 @@ export function CrewCockpit({
                 <button
                   type="button"
                   onClick={() => void handleTakeoverTracking()}
+                  disabled={!activeBus || !activeRoute}
                   className="inline-flex items-center gap-2 rounded-xl bg-[#0F172A] hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-[#38BDF8] transition-colors"
                 >
                   <Ticket className="h-4 w-4" />
@@ -685,7 +731,7 @@ export function CrewCockpit({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void handleHandoverToTicketer()}
+                  onClick={() => void handleHandoverToTicketCollector()}
                   className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] hover:border-[#2563EB] px-3.5 py-2.5 text-xs font-semibold text-[#0F172A] transition-colors"
                 >
                   Hand Over
@@ -709,7 +755,17 @@ export function CrewCockpit({
           )}
         </div>
 
-        {/* Main Two-Column Cockpit */}
+        {!activeBus && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900"
+          >
+            No vehicle is assigned to this Ticket Collector account. Ask a fleet administrator for
+            an assignment before reporting crowd levels or sending telemetry.
+          </div>
+        )}
+
+        {/* Main Two-Column Ticket Collector Dashboard */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* Left Column: Telemetry Stream, Bluetooth, Standby & Failover Simulator */}
           <div className="lg:col-span-5 space-y-4">
@@ -725,27 +781,30 @@ export function CrewCockpit({
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInputMode('addis-drive-sim')}
-                  className={`rounded-xl border p-3 text-left transition-all ${
-                    inputMode === 'addis-drive-sim'
-                      ? 'border-[#0F172A] bg-[#0F172A] text-white'
-                      : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
-                  }`}
-                >
-                  <Activity
-                    className={`h-4 w-4 mb-1 ${
-                      inputMode === 'addis-drive-sim' ? 'text-[#22D3EE]' : 'text-[#64748B]'
+              <div className={`grid ${isTicketer ? 'grid-cols-1' : 'grid-cols-2'} gap-2`}>
+                {!isTicketer && (
+                  <button
+                    type="button"
+                    onClick={() => setInputMode('addis-drive-sim')}
+                    disabled={!activeBus}
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      inputMode === 'addis-drive-sim'
+                        ? 'border-[#0F172A] bg-[#0F172A] text-white'
+                        : 'border-slate-200 bg-[#F8FAFC] text-[#0F172A]'
                     }`}
-                  />
-                  <div className="text-xs font-bold">Road Sim</div>
-                </button>
-
+                  >
+                    <Activity
+                      className={`h-4 w-4 mb-1 ${
+                        inputMode === 'addis-drive-sim' ? 'text-[#22D3EE]' : 'text-[#64748B]'
+                      }`}
+                    />
+                    <div className="text-xs font-bold">Road Sim</div>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setInputMode('phone-gps')}
+                  disabled={!activeBus}
                   className={`rounded-xl border p-3 text-left transition-all ${
                     inputMode === 'phone-gps'
                       ? 'border-[#0F172A] bg-[#0F172A] text-white'
@@ -761,7 +820,46 @@ export function CrewCockpit({
                 </button>
               </div>
 
-              {inputMode === 'addis-drive-sim' && (
+              {isTicketer && (
+                <details className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                  <summary className="cursor-pointer text-xs font-bold text-[#0F172A]">
+                    Advanced · GPS simulation
+                  </summary>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setInputMode((mode) =>
+                        mode === 'addis-drive-sim' ? 'phone-gps' : 'addis-drive-sim',
+                      )
+                    }
+                    disabled={!activeBus}
+                    className="mt-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-[#0F172A]"
+                  >
+                    {inputMode === 'addis-drive-sim'
+                      ? 'Use phone GPS'
+                      : 'Use simulated route'}
+                  </button>
+                  {inputMode === 'addis-drive-sim' && (
+                    <label className="mt-3 block space-y-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                      Simulated cruise speed · {driveSpeedKmh} km/h
+                      <input
+                        type="range"
+                        min={0}
+                        max={48}
+                        step={2}
+                        value={driveSpeedKmh}
+                        onChange={(e) => setDriveSpeedKmh(Number(e.target.value))}
+                        className="w-full accent-[#2563EB]"
+                      />
+                    </label>
+                  )}
+                  <p className="mt-2 text-[11px] text-[#64748B]">
+                    Simulated positions are test data and are marked as simulated in fleet tracking.
+                  </p>
+                </details>
+              )}
+
+              {!isTicketer && inputMode === 'addis-drive-sim' && (
                 <div className="rounded-xl bg-[#F6F7F9] p-3 space-y-1.5">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold text-[#5C6472]">Simulated Cruise Speed</span>
@@ -863,6 +961,7 @@ export function CrewCockpit({
                 <button
                   type="button"
                   onClick={() => setBleOpen(true)}
+                  disabled={!activeBus}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 px-3.5 py-2.5 text-xs font-bold text-white transition-colors"
                 >
                   <Bluetooth className="h-3.5 w-3.5" />
@@ -886,7 +985,7 @@ export function CrewCockpit({
               </div>
             </div>
 
-            {/* Ticketer Standby & Failover Testing Controls */}
+            {/* Ticket Collector standby and device status */}
             <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3.5">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-sm font-bold text-[#111318]">
@@ -899,7 +998,6 @@ export function CrewCockpit({
                 )}
               </div>
 
-              {/* Ticketer Hot-Standby Toggle */}
               <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5">
                   <Radio
@@ -919,6 +1017,7 @@ export function CrewCockpit({
                 <button
                   type="button"
                   onClick={() => setStandbyArmed((v) => !v)}
+                  disabled={!activeBus}
                   className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
                     standbyArmed
                       ? 'bg-amber-500 text-white'
@@ -929,41 +1028,41 @@ export function CrewCockpit({
                 </button>
               </div>
 
-              {/* Battery & Signal Controls for Realistic Failover Demo */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#5C6472]">
-                    <BatteryCharging className="h-3.5 w-3.5" />
-                    Device Battery
-                  </span>
-                  <span
-                    className={`font-mono-tabular font-bold ${
-                      batteryPct <= 10 ? 'text-rose-600' : 'text-[#111318]'
-                    }`}
-                  >
-                    {batteryPct}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={2}
-                  max={100}
-                  value={batteryPct}
-                  onChange={(e) => setBatteryPct(Number(e.target.value))}
-                  className="w-full accent-[#111318]"
-                />
+              <div className="flex items-center justify-between text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#5C6472]">
+                  <BatteryCharging className="h-3.5 w-3.5" />
+                  Device Battery
+                </span>
+                <span
+                  className={`font-mono-tabular font-bold ${
+                    reportedBatteryPct !== null && reportedBatteryPct <= 10
+                      ? 'text-rose-600'
+                      : 'text-[#111318]'
+                  }`}
+                >
+                  {reportedBatteryPct === null
+                    ? 'Unavailable'
+                    : `${reportedBatteryPct}%${simulateBattery ? ' · test' : ''}`}
+                </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C6472]">
-                  Bus Crowd
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[#111318]">
+                    Passenger boarding · crowd report
+                  </div>
+                  <p className="mt-1 text-[11px] text-[#64748B]">
+                    Report observed bus load. Ticket issuance and payment are not connected.
+                  </p>
+                </div>
                 <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F6F7F9] p-0.5">
                   {(['low', 'medium', 'full'] as CrowdLevel[]).map((cl) => (
                     <button
                       key={cl}
                       type="button"
                       onClick={() => setCrowdLevel(cl)}
+                      disabled={!activeBus}
+                      aria-pressed={crowdLevel === cl}
                       className={`rounded-md px-2.5 py-1 text-[10px] font-bold uppercase ${
                         crowdLevel === cl
                           ? cl === 'full'
@@ -978,58 +1077,86 @@ export function CrewCockpit({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C6472]">
-                  <Signal className="h-3.5 w-3.5" />
-                  Cellular Signal
-                </span>
-                <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F6F7F9] p-0.5">
-                  {(['good', 'fair', 'poor', 'offline'] as SignalQuality[]).map((sq) => (
-                    <button
-                      key={sq}
-                      type="button"
-                      onClick={() => setSignalQuality(sq)}
-                      className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase ${
-                        signalQuality === sq
-                          ? sq === 'offline'
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-[#111318] text-white'
-                          : 'text-[#5C6472]'
-                      }`}
-                    >
-                      {sq}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <details className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                <summary className="cursor-pointer text-xs font-bold text-[#0F172A]">
+                  Advanced · Simulation &amp; offline testing
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-[#111318]">
+                    <input
+                      type="checkbox"
+                      checked={simulateBattery}
+                      onChange={(e) => setSimulateBattery(e.target.checked)}
+                      className="accent-[#2563EB]"
+                    />
+                    Simulate battery status
+                  </label>
+                  {simulateBattery && (
+                    <label className="block space-y-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                      Test battery · {testBatteryPct}%
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={testBatteryPct}
+                        onChange={(e) => setTestBatteryPct(Number(e.target.value))}
+                        className="w-full accent-[#2563EB]"
+                      />
+                    </label>
+                  )}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5C6472]">
+                          <Signal className="h-3.5 w-3.5" />
+                          Simulated Signal
+                        </span>
+                        <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F6F7F9] p-0.5">
+                          {(['good', 'fair', 'poor', 'offline'] as SignalQuality[]).map((sq) => (
+                            <button
+                              key={sq}
+                              type="button"
+                              onClick={() => setSignalQuality(sq)}
+                              className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase ${
+                                signalQuality === sq
+                                  ? sq === 'offline'
+                                    ? 'bg-rose-600 text-white'
+                                    : 'bg-[#111318] text-white'
+                                  : 'text-[#5C6472]'
+                              }`}
+                            >
+                              {sq}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
 
-              {/* Quick Failover Test Buttons */}
-              <div className="grid grid-cols-3 gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleSimulateBatteryDrop}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-2 text-[11px] font-bold text-amber-900"
-                >
-                  <BatteryWarning className="h-3.5 w-3.5" />
-                  Batt &le;10%
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSimulateSignalDrop}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2 py-2 text-[11px] font-bold text-rose-800"
-                >
-                  <WifiOff className="h-3.5 w-3.5" />
-                  Drop Signal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRestoreSignalAndBattery}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2 py-2 text-[11px] font-bold text-emerald-800"
-                >
-                  <Power className="h-3.5 w-3.5" />
-                  Restore
-                </button>
-              </div>
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleSimulateBatteryDrop}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-2 text-[11px] font-bold text-amber-900"
+                    >
+                      <BatteryWarning className="h-3.5 w-3.5" />
+                      Batt &le;10%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSimulateSignalDrop}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 px-2 py-2 text-[11px] font-bold text-rose-800"
+                    >
+                      <WifiOff className="h-3.5 w-3.5" />
+                      Drop Signal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRestoreSignalAndBattery}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2 py-2 text-[11px] font-bold text-emerald-800"
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      Restore
+                    </button>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
 
@@ -1039,7 +1166,7 @@ export function CrewCockpit({
               <AddisMap
                 routes={routes}
                 terminals={terminals}
-                positions={liveBusPos ? [liveBusPos] : positions}
+                positions={liveBusPos ? [liveBusPos] : []}
                 selectedRoute={activeRoute}
                 selectedDirection={direction}
                 selectedStop={null}
@@ -1054,15 +1181,19 @@ export function CrewCockpit({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
                     Active Lease Source
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: TELEMETRY_SOURCE_META[currentSource].dotColor }}
-                    />
-                    <span className="text-xs font-extrabold text-[#111318]">
-                      {TELEMETRY_SOURCE_META[currentSource].label}
-                    </span>
-                  </div>
+                  {currentSource ? (
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: TELEMETRY_SOURCE_META[currentSource].dotColor }}
+                      />
+                      <span className="text-xs font-extrabold text-[#111318]">
+                        {TELEMETRY_SOURCE_META[currentSource].label}
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-xs font-semibold text-[#5C6472]">Awaiting telemetry</span>
+                  )}
                   {liveBusPos?.nextStop && (
                     <div className="text-[11px] text-[#5C6472]">
                       Next: <strong className="text-[#111318]">{liveBusPos.nextStop.name}</strong> (
