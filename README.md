@@ -4,11 +4,11 @@
 
 VelocityTracker is a public transportation tracking platform designed for **Velocity Express in Addis Ababa, Ethiopia**.
 
-The platform helps passengers find routes, view buses moving in real time, identify approaching buses, and estimate arrival times. It also provides dedicated interfaces for drivers, ticketers, and fleet administrators.
+The platform helps passengers find routes, view moving buses, identify approaching buses, and access estimated arrival information. It also provides dedicated interfaces for drivers, ticketers, and fleet administrators.
 
-The project combines a NestJS backend, a React web application, live GPS simulation, route data, and real-time communication through Socket.IO.
+The project combines a NestJS backend, a React web application, simulated GPS tracking, route data, and real-time communication through Socket.IO.
 
-> **Important — Demo data:** This repository currently uses five simulated routes (`V-01`–`V-05`) and 40 simulated buses (`VE-001`–`VE-040`). The route shapes, stops, and vehicle assignments are demonstration data, not verified operational information from Velocity Express.
+> **Important — Demo data:** This repository currently uses five simulated routes (`V-01`–`V-05`) and 40 simulated buses (`VE-001`–`VE-040`). Route shapes, stops, and vehicle assignments are demonstration data, not verified operational information from Velocity Express. Bus movement is currently simulated rather than sourced from physical GPS devices.
 
 ---
 
@@ -29,6 +29,8 @@ The project combines a NestJS backend, a React web application, live GPS simulat
 - [Build and Test](#build-and-test)
 - [Known Limitations](#known-limitations)
 - [Future Improvements](#future-improvements)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
@@ -41,21 +43,27 @@ The project combines a NestJS backend, a React web application, live GPS simulat
 - **Live Bus Map:** View simulated bus positions on an interactive map.
 - **Two-Direction Tracking:** Follow buses traveling in either direction along a route.
 - **Nearest Bus:** Find approaching buses near a selected stop or location.
-- **Arrival Estimates:** View estimated arrival information.
+- **Arrival Estimates:** View estimated arrival information. These are demonstration estimates and have not been validated against real operational bus data.
 - **Bus Details:** View information about selected buses.
 - **Approaching-Stop Notifications:** Receive visual indicators when a bus approaches a stop.
 - **Trip Planning:** Access route-planning functionality.
 - **Transit Assistant:** Ask questions through the passenger assistant interface.
 - **Problem Reports:** Submit reports, including optional photos.
 
-### Driver and Ticketer Experience
+### Driver Experience
 
-- Dedicated crew interface.
-- Driver position broadcasting.
-- GPS and telemetry reporting.
-- Bus assignment information.
-- Driver and ticketer coordination.
-- Ticketer standby and telemetry handover functionality.
+- Dedicated driver dashboard.
+- Assigned vehicle and route information.
+- Shift management.
+- GPS sharing and telemetry status.
+- Vehicle tracking and supported reporting functionality.
+
+### Ticketer Experience
+
+- Dedicated ticketer dashboard.
+- Assigned vehicle and route information.
+- Ticketer standby status.
+- Crew coordination and supported telemetry handover functionality.
 
 ### Administrator Experience
 
@@ -107,7 +115,7 @@ The backend includes a GPS simulator that allows the application to demonstrate 
 ```text
 VelocityTracker/
 │
-├── backend/                     Python ML service
+├── backend/                     Optional Python ML service
 │
 ├── data/
 │   ├── addis_transit_data.json  Main route and stop dataset
@@ -120,7 +128,7 @@ VelocityTracker/
 │
 ├── scripts/                     Data and ML utility scripts
 │
-├── src/                         NestJS backend
+├── src/                         Main NestJS backend
 │   ├── auth/                    Authentication
 │   ├── buses/                   Bus fleet management
 │   ├── common/                  Shared utilities and services
@@ -199,7 +207,7 @@ Install the following before running the project:
 ### 1. Clone the Repository
 
 ```bash
-git clone [https://github.com/nuhay28/VelocityTracker.git](https://github.com/nuhay28/VelocityTracker.git)
+git clone https://github.com/nuhay28/VelocityTracker.git
 
 cd VelocityTracker
 ```
@@ -372,7 +380,7 @@ http://localhost:3000/docs
 | GET | `/routes/terminals` | Retrieve terminal information |
 | GET | `/buses` | Retrieve buses |
 | GET | `/buses/:id` | Retrieve a specific bus |
-| GET | `/tracking/buses` | Retrieve live bus positions |
+| GET | `/tracking/buses` | Retrieve bus positions |
 | GET | `/tracking/nearest` | Find nearby approaching buses |
 | GET | `/tracking/plan` | Generate a trip plan |
 | GET | `/tracking/gtfs-rt/vehicle-positions` | Retrieve vehicle positions in GTFS-RT JSON format |
@@ -414,19 +422,21 @@ Crew and administrator clients also use authenticated Socket.IO events for their
 
 ## Security
 
-VelocityTracker is built with defense-in-depth controls across authentication, input validation, file handling, and HTTP hardening:
+VelocityTracker includes security controls across authentication, input validation, file handling, and HTTP hardening.
 
 | Threat | Mitigation |
-| :--- | :--- |
-| **Brute-force & API flooding** | Global rate limiting via `ThrottlerModule` / `ThrottlerGuard` (`30 requests/minute` per IP) registered as the first global guard in `AppModule`. |
-| **Unauthorized access & privilege escalation** | Global `JwtAuthGuard` (verifies Bearer JWTs and token expiry; only routes explicitly marked `@Public()` bypass auth) followed by `RolesGuard` enforcing `@Roles()` (`admin`, `driver`, `ticketer`, `passenger`). |
-| **Password exposure / database leaks** | Passwords are hashed with `bcrypt` (10 salt rounds) before storage and are never stored or returned in plain text in any API response. |
-| **Secret leakage** | All credentials, API keys, and JWT secrets are loaded from environment variables via `ConfigModule` (`.env` is gitignored; only `.env.example` is committed). |
-| **HTTP header attacks & XSS** | `helmet` configured in `src/main.ts` with a strict Content Security Policy (CSP), `strict-origin-when-cross-origin` referrer policy, and explicit CORS origin allowlisting (`parseCorsOrigins`). |
-| **Malformed payloads & injection** | Global `ValidationPipe` validates and sanitizes all incoming request payloads against strict `class-validator` DTOs. |
-| **Malicious file uploads & path traversal** | `UploadsService` enforces a `5 MB` size cap, inspects real file signatures (magic bytes) via `file-type` instead of trusting client extensions/MIME types, re-encodes images with `sharp` (with `limitInputPixels: 24_000_000` to block decompression bombs), and saves files under server-generated UUID filenames validated against a strict `SAFE_NAME` regex. |
-| **Information leakage in errors** | Global `AllExceptionsFilter` catches all unhandled exceptions, logs stack traces internally via Nest `Logger`, and returns a consistent, sanitized JSON error shape to clients. |
-| **Upstream AI hangs or failures** | `AiService` enforces a configurable request timeout (`AI_TIMEOUT_MS`, default `8000ms`), and `AssistantService` catches provider/network failures to return a graceful fallback response. |
+|---|---|
+| Brute-force and API flooding | Global rate limiting through `ThrottlerModule` and `ThrottlerGuard`. |
+| Unauthorized access and privilege escalation | JWT authentication and role-based access controls for admin, driver, ticketer, and passenger roles. |
+| Password exposure | Password hashing with bcrypt before storage. |
+| Secret leakage | Credentials and JWT secrets are loaded from environment variables. |
+| HTTP header attacks and XSS | Helmet security headers and configured Content Security Policy. |
+| Malformed payloads and injection | Global `ValidationPipe` and DTO validation. |
+| Malicious file uploads | File-size restrictions, file signature inspection, and server-generated filenames. |
+| Information leakage in errors | Centralized exception handling and sanitized client-facing error responses. |
+| Upstream AI failures | Configurable request timeouts and graceful fallback responses. |
+
+Authentication, authorization, and security configurations should be verified against the current implementation before production deployment.
 
 ---
 
@@ -540,8 +550,9 @@ npm run test:e2e
 VelocityTracker is currently a development and demonstration project.
 
 - **Simulated network:** The five routes and 40 buses are demo data, not verified operational information.
-- **Single route assignment:** Each bus currently has one assigned route code. Assigning the same bus to multiple routes is not yet supported by the current fleet model.
 - **Simulated GPS:** Bus movement is generated by the backend simulator unless real telemetry sources are connected.
+- **Arrival estimates:** ETA results are demonstration estimates and have not been validated against real operational bus data.
+- **Single route assignment:** Each bus currently has one assigned route code. Assigning the same bus to multiple routes is not yet supported by the current fleet model.
 - **Graph and ML data:** Some graph and ML monitoring functionality uses supporting datasets from earlier transit-network development. Its results should not be treated as verified Velocity Express operational metrics.
 - **Persistence:** Application state is stored locally in a JSON file rather than a production database.
 - **Production deployment:** Real fleet integration, operational route verification, and deployment configuration are still required.
@@ -589,4 +600,3 @@ Contributions and improvements are welcome.
 ## License
 
 This project is currently marked as unlicensed. A license should be added before the repository is distributed for reuse.
-````[cite: 7]
