@@ -55,7 +55,7 @@ interface AdminConsoleProps {
   onRefreshData: () => Promise<void>;
 }
 
-type AdminTab = 'monitor' | 'fleet' | 'reports' | 'ml-graph';
+type AdminTab = 'monitor' | 'fleet' | 'reports' | 'analytics' | 'routes';
 type MatrixFilter = 'all' | 'live' | 'failover' | 'simulated' | 'attention';
 
 export function AdminConsole({
@@ -272,7 +272,7 @@ export function AdminConsole({
       await api.assignTicketer(busId, ticketerId || null);
       await onRefreshData();
       await loadFleetHealth();
-      setAdminActionMsg('Ticketer (Weyala) assignment updated.');
+      setAdminActionMsg('Ticket Collector assignment updated.');
     } catch (err) {
       setAdminErrorMsg(err instanceof ApiError ? err.message : 'Failed to assign ticketer');
     }
@@ -362,12 +362,20 @@ export function AdminConsole({
           <div className="flex items-center gap-2.5">
             <span className="h-2.5 w-2.5 rounded-full vt-gradient shrink-0" />
             <h1 className="font-display text-sm sm:text-base font-bold text-[#0F172A]">
-              Fleet Command
+              {tab === 'monitor'
+                ? 'Fleet Command'
+                : tab === 'fleet'
+                  ? 'Fleet & Assignments'
+                  : tab === 'reports'
+                    ? 'Passenger Reports'
+                    : tab === 'analytics'
+                      ? 'Analytics'
+                      : 'Route Management'}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            <div className="grid grid-cols-4 sm:inline-flex w-full sm:w-auto gap-1 rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-0.5">
+            <div className="flex w-full sm:w-auto gap-1 overflow-x-auto rounded-xl border border-slate-200/80 bg-[#F8FAFC] p-0.5">
               <button
                 type="button"
                 onClick={() => setTab('monitor')}
@@ -378,7 +386,7 @@ export function AdminConsole({
                 }`}
               >
                 <Activity className="h-3.5 w-3.5 text-[#06B6D4] shrink-0" />
-                <span>Matrix</span>
+                <span>Overview</span>
               </button>
               <button
                 type="button"
@@ -402,19 +410,31 @@ export function AdminConsole({
                 }`}
               >
                 <AlertOctagon className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                <span>{reports.filter((r) => r.status !== 'resolved').length}</span>
+                <span>Alerts ({reports.filter((r) => r.status !== 'resolved').length})</span>
               </button>
               <button
                 type="button"
-                onClick={() => setTab('ml-graph')}
+                onClick={() => setTab('analytics')}
                 className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                  tab === 'ml-graph'
+                  tab === 'analytics'
                     ? 'bg-white text-[#0F172A] shadow-xs'
                     : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 <GitBranch className="h-3.5 w-3.5 text-[#7C3AED] shrink-0" />
-                <span>ML</span>
+                <span>Analytics</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('routes')}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  tab === 'routes'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5 text-[#2563EB] shrink-0" />
+                <span>Routes</span>
               </button>
             </div>
 
@@ -433,16 +453,17 @@ export function AdminConsole({
           </div>
         </div>
 
-        {/* Fleet Connection KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-          <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
-              Total Fleet
-            </div>
+        {/* Fleet overview */}
+        {tab === 'monitor' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+            <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
+                Total Fleet
+              </div>
             <div className="font-mono-tabular text-xl font-extrabold text-[#111318] mt-1">
               {summary?.totalBuses ?? buses.length}
             </div>
-          </div>
+            </div>
 
           <div className="rounded-xl border border-[#E5E7EB] bg-white p-3">
             <div className="text-[10px] font-bold uppercase tracking-wider text-[#5C6472]">
@@ -470,7 +491,7 @@ export function AdminConsole({
             }`}
           >
             <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
-              Ticketer Failover
+              Ticket Collector Failover
             </div>
             <div className="font-mono-tabular text-xl font-extrabold text-amber-800 mt-1">
               {summary?.failoverTicketer ?? 0}
@@ -516,6 +537,7 @@ export function AdminConsole({
             </div>
           </div>
         </div>
+        )}
 
         {adminActionMsg && (
           <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-900">
@@ -549,7 +571,7 @@ export function AdminConsole({
                     {(
                       [
                         ['all', 'All Buses'],
-                        ['live', 'Live Crew/HW'],
+                        ['live', 'Live GPS/HW'],
                         ['failover', 'Failover Active'],
                         ['simulated', 'Simulated'],
                         ['attention', 'Attention Needed'],
@@ -588,7 +610,7 @@ export function AdminConsole({
                         <th className="py-2 px-2">Source</th>
                         <th className="py-2 px-2">Health</th>
                         <th className="py-2 px-2">Driver</th>
-                        <th className="py-2 px-2">Ticketer</th>
+                        <th className="py-2 px-2">Ticket Collector</th>
                         <th className="py-2 px-2">BLE</th>
                         <th className="py-2 px-2.5">Status</th>
                       </tr>
@@ -841,10 +863,10 @@ export function AdminConsole({
               <div className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-sm font-bold text-[#111318]">
-                    Fleet Crew &amp; Hardware Bindings ({buses.length})
+                    Fleet Assignments &amp; Hardware Bindings ({buses.length})
                   </h2>
                   <span className="text-[11px] text-[#5C6472]">
-                    {drivers.length} drivers · {ticketers.length} ticketers available
+                    {drivers.length} drivers · {ticketers.length} ticket collectors available
                   </span>
                 </div>
 
@@ -901,7 +923,7 @@ export function AdminConsole({
 
                           <div>
                             <label className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#5C6472] mb-1">
-                              <Ticket className="h-3 w-3" /> Assigned Ticketer (Weyala)
+                              <Ticket className="h-3 w-3" /> Assigned Ticket Collector
                             </label>
                             <select
                               value={bus.ticketerId ?? ''}
@@ -968,7 +990,7 @@ export function AdminConsole({
               </div>
             </div>
 
-            {/* Right Sidebar: Add Bus & Add Route */}
+            {/* Vehicle provisioning */}
             <div className="lg:col-span-4 space-y-4">
               <form
                 onSubmit={(e) => void handleCreateBus(e)}
@@ -1016,52 +1038,6 @@ export function AdminConsole({
                 </button>
               </form>
 
-              <form
-                onSubmit={(e) => void handleCreateRoute(e)}
-                className="rounded-2xl border border-[#E5E7EB] bg-white p-4 space-y-3"
-              >
-                <h3 className="font-display text-sm font-bold text-[#111318]">
-                  Provision Express Corridor
-                </h3>
-                <input
-                  type="text"
-                  required
-                  value={newRouteCode}
-                  onChange={(e) => setNewRouteCode(e.target.value)}
-                  placeholder="Route Code (e.g. EXP1)"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 font-mono-tabular text-xs font-semibold"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newRouteName}
-                  onChange={(e) => setNewRouteName(e.target.value)}
-                  placeholder="Piassa - Megenagna Express"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs font-semibold"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newStopA}
-                  onChange={(e) => setNewStopA(e.target.value)}
-                  placeholder="Stop 1, lat, lng"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs"
-                />
-                <input
-                  type="text"
-                  required
-                  value={newStopB}
-                  onChange={(e) => setNewStopB(e.target.value)}
-                  placeholder="Stop 2, lat, lng"
-                  className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-[#111318] hover:bg-[#2B313B] py-2.5 text-xs font-bold text-white"
-                >
-                  Create Route
-                </button>
-              </form>
             </div>
           </div>
         )}
@@ -1165,14 +1141,80 @@ export function AdminConsole({
           </div>
         )}
 
-        {/* TAB 4: ML ETA INTELLIGENCE & SHARED CANONICAL ROUTE COMPOSER */}
-        {tab === 'ml-graph' && (
+        {tab === 'analytics' && (
           <MlGraphPanel
+            section="analytics"
             allStops={allStops}
             terminals={terminals}
             routes={routes}
             onRefreshData={onRefreshData}
           />
+        )}
+        {tab === 'routes' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={(e) => void handleCreateRoute(e)}
+              className="grid grid-cols-1 gap-3 rounded-2xl border border-[#E5E7EB] bg-white p-4 sm:grid-cols-2"
+            >
+              <div className="sm:col-span-2">
+                <h2 className="font-display text-sm font-bold text-[#111318]">
+                  Quick Route Setup
+                </h2>
+                <p className="mt-1 text-xs text-[#5C6472]">
+                  Add a simple two-stop route, or compose a shared canonical route below.
+                </p>
+              </div>
+              <input
+                type="text"
+                required
+                value={newRouteCode}
+                onChange={(e) => setNewRouteCode(e.target.value)}
+                placeholder="Route Code (e.g. EXP1)"
+                aria-label="Route code"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 font-mono-tabular text-xs font-semibold"
+              />
+              <input
+                type="text"
+                required
+                value={newRouteName}
+                onChange={(e) => setNewRouteName(e.target.value)}
+                placeholder="Piassa - Megenagna Express"
+                aria-label="Route name"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs font-semibold"
+              />
+              <input
+                type="text"
+                required
+                value={newStopA}
+                onChange={(e) => setNewStopA(e.target.value)}
+                placeholder="Stop 1, lat, lng"
+                aria-label="First stop name and coordinates"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs"
+              />
+              <input
+                type="text"
+                required
+                value={newStopB}
+                onChange={(e) => setNewStopB(e.target.value)}
+                placeholder="Stop 2, lat, lng"
+                aria-label="Second stop name and coordinates"
+                className="w-full rounded-xl border border-[#E5E7EB] bg-[#F6F7F9] px-3 py-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-[#111318] py-2.5 text-xs font-bold text-white hover:bg-[#2B313B] sm:col-span-2"
+              >
+                Create Route
+              </button>
+            </form>
+            <MlGraphPanel
+              section="routes"
+              allStops={allStops}
+              terminals={terminals}
+              routes={routes}
+              onRefreshData={onRefreshData}
+            />
+          </div>
         )}
       </div>
 
