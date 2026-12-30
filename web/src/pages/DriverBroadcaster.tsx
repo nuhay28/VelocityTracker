@@ -51,6 +51,12 @@ interface WakeLockSentinelLike {
   release: () => Promise<void>;
 }
 
+interface BatteryStatusLike {
+  level: number;
+  addEventListener?: (event: string, listener: () => void) => void;
+  removeEventListener?: (event: string, listener: () => void) => void;
+}
+
 const DEFAULT_DRIVER_CORRIDOR: LngLat[] = [
   [38.7613, 9.0618],
   [38.7618, 9.0542],
@@ -79,12 +85,8 @@ export function DriverBroadcaster({
   onRequireSignIn,
 }: DriverBroadcasterProps) {
   const assignedBus = useMemo(() => {
-    if (user) {
-      const direct = buses.find((b) => b.driverId === user.id || b.ticketerId === user.id);
-      if (direct) return direct;
-      if (user.role === 'driver' || user.role === 'ticketer') return null;
-    }
-    return buses[0] ?? null;
+    if (!user || user.role !== 'driver') return null;
+    return buses.find((b) => b.driverId === user.id) ?? null;
   }, [buses, user]);
 
   const initialRoute = useMemo(() => {
@@ -92,15 +94,16 @@ export function DriverBroadcaster({
       const found = routes.find((r) => r.id === assignedBus.routeId);
       if (found) return found;
     }
-    return routes[0] ?? null;
+    return null;
   }, [assignedBus, routes]);
 
-  const [plateNumber, setPlateNumber] = useState(assignedBus?.plateNumber ?? 'AA-56001');
-  const [plateManuallyEdited, setPlateManuallyEdited] = useState(false);
+  const [plateNumber, setPlateNumber] = useState(assignedBus?.plateNumber ?? '');
   const [operator, setOperator] = useState<BusOperator>(initialRoute?.operator ?? 'Velocity Express');
-  const [selectedRouteCode, setSelectedRouteCode] = useState(initialRoute?.code ?? 'V-01');
-  const [crowdLevel, setCrowdLevel] = useState<'low' | 'medium' | 'full'>('medium');
-  const [batteryPct, setBatteryPct] = useState<number>(82);
+  const [selectedRouteCode, setSelectedRouteCode] = useState(initialRoute?.code ?? '');
+  const [crowdLevel, setCrowdLevel] = useState<'low' | 'medium' | 'full' | null>(null);
+  const [batteryPct, setBatteryPct] = useState<number | null>(null);
+  const [simulateBattery, setSimulateBattery] = useState(false);
+  const [testBatteryPct, setTestBatteryPct] = useState(82);
 
   const [shiftActive, setShiftActive] = useState(false);
   const [wakeLockStatus, setWakeLockStatus] = useState<WakeLockStatus>(() =>
@@ -121,35 +124,53 @@ export function DriverBroadcaster({
   const [statusLog, setStatusLog] = useState<string[]>([]);
 
   const operatorRoutes = useMemo(() => {
+    if (!assignedBus) return [];
     const filtered = routes.filter((r) => r.operator === operator);
     return filtered.length > 0 ? filtered : routes;
-  }, [routes, operator]);
+  }, [assignedBus, routes, operator]);
 
   const activeRoute = useMemo(
-    () =>
-      routes.find((r) => r.code === selectedRouteCode) ??
-      operatorRoutes[0] ??
-      routes[0] ??
-      null,
-    [routes, operatorRoutes, selectedRouteCode],
+    () => routes.find((r) => r.id === assignedBus?.routeId) ?? null,
+    [routes, assignedBus],
   );
 
   // Sync defaults cleanly when buses/routes load async
   useEffect(() => {
-    if (assignedBus && !plateManuallyEdited) {
+    if (assignedBus) {
       setPlateNumber(assignedBus.plateNumber);
       if (initialRoute) {
         setOperator(initialRoute.operator);
         setSelectedRouteCode(initialRoute.code);
       }
     }
-  }, [assignedBus, initialRoute, plateManuallyEdited]);
+  }, [assignedBus, initialRoute]);
 
   useEffect(() => {
-    if (operatorRoutes.length > 0 && !operatorRoutes.some((r) => r.code === selectedRouteCode)) {
-      setSelectedRouteCode(operatorRoutes[0].code);
-    }
-  }, [operatorRoutes, selectedRouteCode]);
+    const nav = navigator as Navigator & {
+      getBattery?: () => Promise<BatteryStatusLike>;
+    };
+    if (!nav.getBattery) return;
+
+    let disposed = false;
+    let battery: BatteryStatusLike | null = null;
+    const updateBattery = () => {
+      if (!disposed && battery) setBatteryPct(Math.round(battery.level * 100));
+    };
+    void nav
+      .getBattery()
+      .then((status) => {
+        battery = status;
+        updateBattery();
+        status.addEventListener?.('levelchange', updateBattery);
+      })
+      .catch(() => {
+        if (!disposed) setBatteryPct(null);
+      });
+    return () => {
+      disposed = true;
+      battery?.removeEventListener?.('levelchange', updateBattery);
+    };
+  }, []);
 
   const corridorPolyline = useMemo(() => {
     const raw = activeRoute ? toLngLatCoords(getRouteShape(activeRoute, 'outbound')) : [];
@@ -159,7 +180,7 @@ export function DriverBroadcaster({
   const canPostToBackend = Boolean(
     !isStaticVercelDeployment() &&
       user &&
-      (user.role === 'driver' || user.role === 'ticketer' || user.role === 'admin') &&
+      user.role === 'driver' &&
       getStoredToken(),
   );
 
@@ -356,7 +377,7 @@ export function DriverBroadcaster({
   const crowdRef = useRef(crowdLevel);
   crowdRef.current = crowdLevel;
   const batteryRef = useRef(batteryPct);
-  batteryRef.current = batteryPct;
+  batteryRef.current = simulateBattery ? testBatteryPct : batteryPct;
   const plateRef = useRef(plateNumber);
   plateRef.current = plateNumber;
   const routeCodeRef = useRef(activeRoute?.code ?? selectedRouteCode);
@@ -396,14 +417,14 @@ export function DriverBroadcaster({
         trip_id: shiftTripIdRef.current,
         busId: activeBusIdRef.current,
         bus_number: routeCodeRef.current,
-        plate_number: plateRef.current.trim().toUpperCase() || 'AA-56001',
+        plate_number: plateRef.current.trim().toUpperCase(),
         lat: Number(finalLat.toFixed(6)),
         lon: Number(finalLon.toFixed(6)),
         speed_kmh: Number(input.speedKmh.toFixed(1)),
         heading: Math.round(input.headingDeg),
         accuracy_m: Math.round(input.accuracyM),
-        crowd_level: crowdRef.current,
-        battery_pct: batteryRef.current,
+        ...(crowdRef.current ? { crowd_level: crowdRef.current } : {}),
+        ...(batteryRef.current !== null ? { battery_pct: batteryRef.current } : {}),
         recorded_at: new Date(nowMs).toISOString(),
       };
 
@@ -506,6 +527,7 @@ export function DriverBroadcaster({
 
   const handleToggleShift = () => {
     if (!shiftActive) {
+      if (!assignedBus || !activeRoute) return;
       shiftTripIdRef.current = `trip_${Date.now()}`;
       setShiftActive(true);
       pushLog(`Started shift on ${activeRoute?.code ?? selectedRouteCode} (${plateNumber}).`);
@@ -517,6 +539,7 @@ export function DriverBroadcaster({
   };
 
   const handleForceDetour = () => {
+    if (!assignedBus || !activeRoute) return;
     if (!shiftActive || !simulatedDrive) {
       shiftTripIdRef.current = `trip_${Date.now()}`;
       setShiftActive(true);
@@ -532,6 +555,8 @@ export function DriverBroadcaster({
   const isEffectivelyOnline = browserOnline && !simulateOffline;
   const effectiveStatusOffline = !isEffectivelyOnline || queuedCount > 0;
 
+  if (!user || user.role !== 'driver') return null;
+
   return (
     <div className="h-full w-full overflow-y-auto thin-scroll bg-[#F8FAFC]">
       <div className="mx-auto max-w-xl px-3.5 py-4 sm:py-6 space-y-3">
@@ -541,7 +566,7 @@ export function DriverBroadcaster({
             <div className="flex items-center gap-2 min-w-0">
               <span className="h-2.5 w-2.5 rounded-full vt-gradient shrink-0" />
               <h1 className="font-display text-sm font-bold tracking-tight truncate">
-                Driver Mode
+                Driver Dashboard
               </h1>
             </div>
 
@@ -571,7 +596,7 @@ export function DriverBroadcaster({
                 className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 px-2.5 py-1 font-mono-tabular text-[11px] font-bold text-emerald-200"
               >
                 <Wifi className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
-                Live
+                Online
               </span>
             )}
 
@@ -603,13 +628,10 @@ export function DriverBroadcaster({
               </span>
               <input
                 type="text"
-                disabled={shiftActive}
+                disabled
+                readOnly
                 value={plateNumber}
-                onChange={(e) => {
-                  setPlateManuallyEdited(true);
-                  setPlateNumber(e.target.value);
-                }}
-                placeholder="AA-03-48291"
+                placeholder="No vehicle assigned"
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
               />
             </label>
@@ -619,7 +641,7 @@ export function DriverBroadcaster({
                 Operator
               </span>
               <select
-                disabled={shiftActive}
+                disabled
                 value={operator}
                 onChange={(e) => setOperator(e.target.value as BusOperator)}
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-bold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
@@ -632,10 +654,10 @@ export function DriverBroadcaster({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <label className="sm:col-span-2 block space-y-1">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-                Route
+                Assigned Route
               </span>
               <select
-                disabled={shiftActive}
+                disabled
                 value={selectedRouteCode}
                 onChange={(e) => setSelectedRouteCode(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none disabled:opacity-60"
@@ -651,18 +673,15 @@ export function DriverBroadcaster({
             <label className="block space-y-1">
               <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
                 <BatteryCharging className="h-3 w-3 text-emerald-500" />
-                Battery %
+                Device Battery
               </span>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={batteryPct}
-                onChange={(e) =>
-                  setBatteryPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))
-                }
-                className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A]"
-              />
+              <span className="w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono-tabular text-xs font-bold text-[#0F172A]">
+                {simulateBattery
+                  ? `${testBatteryPct}% · test`
+                  : batteryPct === null
+                    ? 'Unavailable'
+                    : `${batteryPct}%`}
+              </span>
             </label>
           </div>
 
@@ -679,6 +698,7 @@ export function DriverBroadcaster({
                 key={opt.id}
                 type="button"
                 onClick={() => setCrowdLevel(opt.id)}
+                aria-pressed={crowdLevel === opt.id}
                 className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
                   crowdLevel === opt.id
                     ? 'border-[#2563EB] bg-blue-50/70 text-[#2563EB]'
@@ -693,11 +713,12 @@ export function DriverBroadcaster({
           <button
             type="button"
             onClick={handleToggleShift}
+            disabled={!assignedBus || !activeRoute}
             className={`w-full flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold text-white transition-all shadow-xs ${
               shiftActive
                 ? 'bg-rose-600 hover:bg-rose-700'
                 : 'vt-gradient vt-gradient-hover'
-            }`}
+            } disabled:cursor-not-allowed disabled:opacity-50`}
           >
             {shiftActive ? (
               <>
@@ -712,6 +733,16 @@ export function DriverBroadcaster({
             )}
           </button>
         </div>
+
+        {!assignedBus && (
+          <div
+            role="status"
+            className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900"
+          >
+            No vehicle is assigned to this driver account. Contact a fleet administrator before
+            starting a shift or broadcasting GPS.
+          </div>
+        )}
 
         {/* Telemetry Summary Strip */}
         <div className="grid grid-cols-3 gap-2">
@@ -767,7 +798,7 @@ export function DriverBroadcaster({
           >
             <span className="inline-flex items-center gap-1.5">
               <Activity className="h-3.5 w-3.5 text-[#7C3AED]" />
-              Simulation &amp; Offline Tools
+              Advanced · Simulation &amp; Offline Testing
             </span>
             <span className="text-[10px] font-mono-tabular text-[#64748B]">
               {droppedLowAccuracy > 0 ? `${droppedLowAccuracy} dropped · ` : ''}
@@ -777,6 +808,29 @@ export function DriverBroadcaster({
 
           {toolsOpen && (
             <>
+              <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-[11px] font-semibold text-[#0F172A]">
+                <input
+                  type="checkbox"
+                  checked={simulateBattery}
+                  onChange={(e) => setSimulateBattery(e.target.checked)}
+                  className="accent-[#2563EB]"
+                />
+                Simulate battery status for testing
+              </label>
+              {simulateBattery && (
+                <label className="block space-y-1 text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Test battery · {testBatteryPct}%
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={testBatteryPct}
+                    onChange={(e) => setTestBatteryPct(Number(e.target.value))}
+                    className="w-full accent-[#2563EB]"
+                  />
+                </label>
+              )}
+
               <div className="grid grid-cols-3 gap-1.5">
                 <button
                   type="button"
